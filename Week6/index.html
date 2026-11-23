@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Jimothy's Packlist</title>
+
+  <link rel="stylesheet" href="style.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <main>
+    <section class="welcome">
+      <div>
+        <p id="greeting"></p>
+        <h1>Pack for an Arizona roadtrip with <span>Jimothy 🦝</span></h1>
+      </div>
+    </section>
+
+    <button id="hide-button" type="button">Hide trip details</button>
+    <section class="trip-box" id="trip-details">
+      <h2>Jimothy's trip</h2>
+      <p><strong>Starting point:</strong> Phoenix</p>
+      <p><strong>Destination:</strong> Grand Canyon</p>
+      <p><strong>Trip length:</strong> 5 days</p>
+    </section>
+
+    <section class="packing-section" id="packing-list">
+      <h2>Jimothy's packing list</h2>
+      <p>Click the check mark when an item is packed.</p>
+
+      <button id="tip-button" type="button">Show or hide a packing tip</button>
+      <p id="packing-tip" hidden>Arizona can get hot, so pack plenty of water!</p>
+
+      <ul id="items-list">
+        <li class="packing-item">Water bottle</li>
+        <li class="packing-item">Trail snacks</li>
+        <li class="packing-item">Sun hat</li>
+        <li class="packing-item">Cozy blanket</li>
+        <li class="packing-item">Map</li>
+      </ul>
+
+    </section>
+  </main>
+
+</body>
+</html>
