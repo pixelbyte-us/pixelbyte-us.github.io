@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080b10">
+  <title>Take Tracker Manual</title>
+  <link rel="stylesheet" href="./style.css?v=25">
+  <style>
+    .manual-shell{width:min(900px,calc(100% - 36px));margin:0 auto;padding:28px 0 60px}
+    .manual-top{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:8px 0 22px;border-bottom:1px solid #202b3a}
+    .manual-top a{color:#cde5ff;text-decoration:none}
+    .manual-top a:hover{color:#fff}
+    .manual-title{margin:28px 0 8px;font-size:clamp(32px,5vw,48px)}
+    .manual-lead{max-width:740px;margin:0;color:#9aaabe;font-size:14px;line-height:1.7}
+    .manual-content{display:grid;gap:14px;margin-top:26px}
+    .manual-section{padding:20px 22px;border:1px solid #253346;border-radius:11px;background:linear-gradient(155deg,#111925,#0b1017 75%)}
+    .manual-section h2{margin:0 0 10px;font-size:19px}
+    .manual-section h3{margin:18px 0 6px;color:#bcd3ec;font-size:14px}
+    .manual-section p,.manual-section li{color:#a2b0c2;font-size:13px;line-height:1.7}
+    .manual-section p{margin:8px 0}
+    .manual-section ul,.manual-section ol{margin:8px 0;padding-left:22px}
+    .manual-section kbd{display:inline-block}
+    .manual-callout{padding:12px 14px;border-left:3px solid #53a6ff;background:#102033;color:#c5d9ef!important}
+    .manual-table{width:100%;border-collapse:collapse;margin-top:10px;font-size:12px}
+    .manual-table th,.manual-table td{padding:9px 10px;border-bottom:1px solid #253346;text-align:left;color:#aebdd0}
+    .manual-table th{color:#77baff;font-size:10px;letter-spacing:.1em;text-transform:uppercase}
+    @media(max-width:560px){.manual-shell{width:calc(100% - 28px);padding-top:14px}.manual-section{padding:16px}.manual-table th,.manual-table td{padding:8px 5px;font-size:10px}}
+  </style>
+</head>
+<body>
+  <main class="manual-shell">
+    <header class="manual-top">
+      <a class="wordmark" href="./index.html"><span class="wordmark-mark">T</span> TAKE TRACKER</a>
+      <a class="manual-button" href="./index.html">Back To Tracker</a>
+    </header>
+    <h1 class="manual-title">Take Tracker Manual</h1>
+    <p class="manual-lead">A guide to recording-session and live-concert markers, keyboard shortcuts, MIDI controllers, DAW timecode sync, history, and exports. The tracker starts in Live Concert mode. Use the mode button in the top bar to switch modes.</p>
+
+    <div class="manual-content">
+      <section class="manual-section" id="quick-start">
+        <h2>Quick Start</h2>
+        <ol>
+          <li>Choose <strong>Live Concert</strong> or <strong>Recording Session</strong> in the top bar.</li>
+          <li>Use the marker buttons as pieces, takes, movements, intermissions, false takes, or noise occur.</li>
+          <li>By default, the app’s clock begins the first time you press Record. Press Record again to pause or resume.</li>
+          <li>Use <strong>Share</strong> to export the current mode’s markers as CSV or Standard MIDI, a marked WAV copy with Sequoia audio markers, or (for REAPER) a native marker project.</li>
+          <li>Use <strong>Tools</strong> for MIDI controller mapping or optional DAW timecode sync. Web MIDI sync currently requires a supported desktop browser.</li>
+        </ol>
+      </section>
+
+      <section class="manual-section" id="modes">
+        <h2>Tracker Modes</h2>
+        <h3>Live Concert</h3>
+        <p>Live Concert mode is selected when the page opens. The large counter shows the current piece and movement. <strong>New Piece</strong> increments the piece number and resets its movement. <strong>Movement</strong> adds the next Roman numeral to the current piece. If no piece exists yet, Movement starts Piece 1. <strong>Intermission</strong> and <strong>Noise</strong> add markers without advancing the piece or movement.</p>
+        <h3>Recording Session</h3>
+        <p>Switch modes to show Take and False Take controls. A Take marker advances the take number. False Take adds letters to the current take number (1a, 1b, and so on) without advancing the number. Noise adds a marker without advancing the take.</p>
+        <p>Each mode has its own marker history and numbering. Switching modes changes which history is visible; it does not delete the other mode’s markers.</p>
+      </section>
+
+      <section class="manual-section" id="controls">
+        <h2>Controls And Shortcuts</h2>
+        <table class="manual-table">
+          <thead><tr><th>Action</th><th>Control / Shortcut</th><th>Effect</th></tr></thead>
+          <tbody>
+            <tr><td>Record / Pause</td><td>Record button · <kbd>R</kbd></td><td>Starts the local timer on its first press; later presses pause or resume it.</td></tr>
+            <tr><td>Stop</td><td>Hold Stop · hold <kbd>S</kbd></td><td>Requires a continuous three-second hold. Releasing early cancels it. Desktop hover also labels the button.</td></tr>
+            <tr><td>Take</td><td>Take button · <kbd>T</kbd></td><td>Recording Session mode only.</td></tr>
+            <tr><td>False Take</td><td>False Take button · <kbd>F</kbd></td><td>Recording Session mode only; adds a letter suffix.</td></tr>
+            <tr><td>New Piece</td><td>New Piece button · <kbd>P</kbd></td><td>Live Concert mode only; advances piece numbering.</td></tr>
+            <tr><td>Movement</td><td>Movement button · <kbd>M</kbd></td><td>Live Concert mode only; adds a Roman numeral movement.</td></tr>
+            <tr><td>Intermission</td><td>Intermission button · <kbd>I</kbd></td><td>Live Concert mode only; marker only.</td></tr>
+            <tr><td>Noise</td><td>Noise button · <kbd>N</kbd></td><td>Adds a noise marker in either mode.</td></tr>
+          </tbody>
+        </table>
+        <p>Keyboard shortcuts are ignored while typing in a text field or selecting an option. On phones and tablets, use the large touch controls.</p>
+      </section>
+
+      <section class="manual-section" id="history">
+        <h2>Marker History And Reset</h2>
+        <ul>
+          <li>The Marker History lists marker type, take or piece reference, and timecode in newest-first order.</li>
+          <li>The history panel scrolls internally as markers are added, so the surrounding layout stays the same size. Use the history toggle to hide or show it.</li>
+          <li>Use the small red × on a marker to delete it. Take, false-take, piece, and movement labels are recalculated from the remaining markers in time order.</li>
+          <li>Reset Session asks for confirmation, then clears both mode histories and returns the counters to their starting values.</li>
+        </ul>
+        <p class="manual-callout">A local session’s timer counts time while Record is active and pauses when stopped. It is an elapsed session clock, not a clock synchronized to a DAW timeline.</p>
+      </section>
+
+      <section class="manual-section" id="exports">
+        <h2>Sharing And Exporting</h2>
+        <p>Share exports markers from the currently selected mode. The CSV has one row per marker with its timecode, marker type, and mode-specific take or piece information. It uses timecode-style hours, minutes, seconds, and milliseconds for local sessions; markers captured from Sequoia retain the incoming hours, minutes, seconds, and frames (drop-frame uses a semicolon before frames).</p>
+        <p><strong>Without DAW sync:</strong> the app records elapsed time from its first Record press. The CSV writes this as <code>HH:MM:SS.mmm</code> (for example, <code>00:12:34.567</code>); it is elapsed time, not SMPTE frame timecode. Frame rate does not affect those CSV times. The REAPER project stores marker positions in seconds, and Sequoia audio markers use sample positions in the selected WAV. The SMPTE MIDI export needs a frame rate for its file time division; set the target project rate under Tools → DAW Timecode Sync if it differs from 25 fps. If no frame rate is available, MIDI export defaults to 25 fps.</p>
+        <p><strong>With DAW sync:</strong> marker rows retain the DAW’s SMPTE timecode and frame rate. SMPTE timecode uses <code>HH:MM:SS:FF</code> (frames), with a semicolon before frames for drop-frame. This is different from <code>HH:MM:SS.mmm</code>, where the three digits are decimal milliseconds.</p>
+        <p>All formats use the same date-and-mode filename stem. Examples are <code>YYYY-MM-DD-live-concert.csv</code>, <code>YYYY-MM-DD-live-concert.mid</code>, <code>YYYY-MM-DD-live-concert-sequoia-audio-markers.wav</code>, and <code>YYYY-MM-DD-live-concert.rpp</code>; Recording Session substitutes <code>recording-session</code> for <code>live-concert</code>.</p>
+        <h3>Standard MIDI Marker File</h3>
+        <p>The Pro Tools and REAPER MIDI export is a Standard MIDI File Type 1 with a dedicated marker track and SMPTE time division. With DAW sync active, marker positions are taken from received DAW timecode; otherwise they use local elapsed time. Standard MIDI represents 23.976 fps using its 24 fps time division and does not distinguish 29.97 drop-frame from non-drop-frame as separate divisions. The exported event spacing preserves elapsed seconds, but verify marker placement in the target session when using those rates.</p>
+        <ul>
+          <li><strong>REAPER:</strong> import the MIDI file and enable <em>Import MIDI markers as project markers</em> in the MIDI import dialog. For a direct marker-only import, use the REAPER .rpp option below.</li>
+          <li><strong>Pro Tools:</strong> use File → Import → MIDI File. Avid documents that MIDI-file markers are imported only if the destination project has no markers already. Import behavior can vary by Pro Tools version, so test in a copy of the session first. See <a href="https://apps.avid.com/proToolsFirstHelp/version2021.6/enu/sess7.import.18.18.html">Avid’s MIDI import guide</a>.</li>
+        </ul>
+        <h3>Sequoia Audio Markers</h3>
+        <p>Choose the matching uncompressed PCM or floating-point source WAV and set <strong>WAV Start Timecode</strong> to the timecode at its first sample. Leave it at <code>00:00:00:00</code> when the WAV starts at project zero; use a semicolon before frames for drop-frame timecode. Share creates a copy of the selected WAV with the app’s named markers embedded as standard RIFF/WAVE cue points and labels; the original file is not changed. Import the marked copy with File → Import → Load audio file, aligning the object start to the entered WAV start timecode. If you want to replace an existing object, use the marked copy as its source and remove the unmarked duplicate after checking alignment. Enable <strong>Audio marker</strong> in Program Settings → View Options → Objects to see the markers above the audio object. Sequoia stores audio markers in WAV files and displays them on loaded objects. See the <a href="https://cdn.borisfx.com/borisfx/Documentation/sequoia-2025/en/Content/Audiomarker.htm">Sequoia Audio Marker guide</a>.</p>
+        <p><strong>CD Text is a different marker system.</strong> It belongs to CD track indexes and stores track titles and metadata. A CUE sheet can describe CD track indexes, but it is not a general-purpose way to carry every Take, False Take, Movement, Intermission, or Noise marker as an audio marker. See Sequoia’s <a href="https://cdn.borisfx.com/borisfx/Documentation/sequoia-2025/en/Content/Indizes%20%28Track%20Marker%29.htm">track index and metadata guide</a> and <a href="https://cdn.borisfx.com/borisfx/Documentation/sequoia-2026/en/Content/CDs%20und%20DVDs.htm">CD authoring guide</a>.</p>
+        <h3>REAPER Marker Project</h3>
+        <p>The <code>.rpp</code> export contains REAPER project marker entries at the recorded timeline positions. In REAPER, open View → Region/Marker Manager, right-click the list, and choose Import regions/markers from file. Choose <strong>Merge</strong> to keep existing markers; Replace overwrites the existing marker/region list. REAPER documents support for importing marker files in <code>.rpp</code> format in its <a href="https://dlx.reaper.fm/userguide/html/">user guide</a>.</p>
+        <p>On desktop, Share downloads the file. On supported mobile devices, it opens the system share sheet so you can send the file to another app or yourself. If file sharing is unavailable, it falls back to a download.</p>
+      </section>
+
+      <section class="manual-section" id="midi-controller">
+        <h2>MIDI Controller Mapping</h2>
+        <ol>
+          <li>Open <strong>Tools → Map MIDI Controller</strong>, then choose <strong>Connect MIDI</strong>.</li>
+          <li>Select your controller in the input list. Press <strong>Learn</strong> beside an action, then press the controller button or control.</li>
+          <li>Mappings are stored in this browser. Use Export Preset to save a JSON preset, or Import Preset to load one. Import replaces the current mapping set.</li>
+          <li>Clear Mappings removes the stored mappings.</li>
+        </ol>
+        <p>Available marker actions adapt to the selected mode. Record and Stop are shared. The tracker itself still works with touch and keyboard controls if MIDI is unavailable.</p>
+      </section>
+
+      <section class="manual-section" id="daw-sync">
+        <h2>DAW Timecode Sync</h2>
+        <p class="manual-callout">Sync is optional and one-way: the selected DAW sends timecode and transport state to the app. The app does not send transport commands back.</p>
+        <h3>What It Does</h3>
+        <ul>
+          <li>MTC (MIDI Time Code) supplies the timeline position. The app assembles quarter-frame messages and displays the resulting timecode.</li>
+          <li>MMC (MIDI Machine Control) Play and Stop commands control the app’s recording light and whether the display advances between timecode updates. Playback and recording are treated the same in the app.</li>
+          <li>Each marker stores the DAW frame position and frame-rate information received at the time it is created. Marker positions no longer come from the browser elapsed timer while sync is connected.</li>
+          <li>DAW Play/Stop controls the transport while a DAW input is selected. Disconnect the input to return transport control to the app.</li>
+        </ul>
+        <h3>Shared Setup Requirements</h3>
+        <ol>
+          <li>Run the DAW and tracker on the same computer. The browser listens to a local MIDI input; a tablet or separate computer needs an additional network MIDI bridge.</li>
+          <li>Choose the operating-system-specific profile below to create a virtual MIDI loopback between the DAW’s output and the browser’s input.</li>
+          <li>Serve the tracker from HTTPS or localhost. Open Tools → DAW Timecode Sync, choose the DAW/OS profile, enable MIDI access, and select the loopback input. Send both MTC and MMC when possible.</li>
+          <li>The light is gray when no input is selected, amber while waiting or idle, green when MIDI/timecode is arriving, and red if the selected MIDI input disconnects.</li>
+        </ol>
+        <p>The separate <strong>MMC / SysEx</strong> light reports whether the app has permission and has actually received an MMC transport message. Amber means it is waiting or only MTC is available; green means MMC was received; red means MIDI access is blocked or the input disconnected. Hover over or focus the light for the behavior note: without MMC, MTC still updates position, but playback is inferred from moving timecode, so the recording light may not follow DAW Play/Stop exactly.</p>
+        <h3>Sequoia On Windows</h3>
+        <ol>
+          <li>Choose <strong>Sequoia (Windows)</strong> in the profile selector. In Sequoia, enable Synchronization Active and MTC Output, then select the loopback MIDI output.</li>
+          <li>In Project Properties → MMC Settings, enable Send MMC and select the same output. Keep Receive MMC disabled for one-way operation.</li>
+          <li>Choose the corresponding loopback input in the tracker. See the <a href="https://cdn.borisfx.com/borisfx/Documentation/sequoia-2025/en/Content/Synchronisation.htm">Sequoia synchronization manual</a> and <a href="https://cdn.borisfx.com/borisfx/Documentation/sequoia-2025/en/Content/MIDI%20Machine%20Control%20%28MMC%29.htm?TocPath=Tools+and+Assistants%7CSynchronization%7C_____2">MMC manual</a> for version-specific settings.</li>
+        </ol>
+        <h3>Pro Tools On Windows</h3>
+        <ol>
+          <li>Choose <strong>Pro Tools (Windows)</strong>. Create and keep running a virtual MIDI loopback using <a href="https://www.tobias-erichsen.de/software/loopmidi.html">loopMIDI</a> or Windows MIDI Services Basic Loopback if installed.</li>
+          <li>Set the session Timecode Rate in Setup → Session. Under Setup → Peripherals → Synchronization, choose the loopback output as MTC Generator Port. Show Synchronization in the Transport and enable Gen MTC.</li>
+          <li>For explicit transport, enable MIDI Machine Control Master under Setup → Peripherals → Machine Control and use that loopback as MIDI Out. Choose the matching input in the tracker.</li>
+          <li>Pro Tools can generate MTC without Sync X or SYNC HD. See <a href="https://apps.avid.com/ProToolsHelp/versioncurrent/enu/Content/Pro%20Tools%20Reference%20Guide/Part11_Sync_and_Video/Generating_Timecode.htm">Avid’s MTC guide</a> and <a href="https://resources.avid.com/SupportFiles/PT/Pro_Tools_Reference_Guide_2024.3.pdf#page=190">Machine Control guide</a>.</li>
+        </ol>
+        <h3>Pro Tools On macOS</h3>
+        <ol>
+          <li>Choose <strong>Pro Tools (macOS)</strong>. In Audio MIDI Setup, choose Window → Show MIDI Studio, open the IAC Driver, enable “Device is online,” add a bus if needed, and click Apply. Apple’s <a href="https://support.apple.com/en-am/guide/audio-midi-setup/ams1013/3.6/mac/27">IAC Driver guide</a> has the steps.</li>
+          <li>Set the session Timecode Rate in Setup → Session. Under Setup → Peripherals → Synchronization, choose the IAC bus as MTC Generator Port. Show Synchronization in the Transport and enable Gen MTC.</li>
+          <li>For explicit Play/Stop, enable MIDI Machine Control Master under Setup → Peripherals → Machine Control and choose the same IAC bus as MIDI Out. If MMC is unavailable, MTC position still works and the tracker infers playback from advancing timecode.</li>
+          <li>Choose the matching IAC input in the tracker. Allow System Exclusive access for MMC Play/Stop. If you deny it, MTC position still works and the tracker infers playback from advancing timecode. Pro Tools can generate MTC without Sync X or SYNC HD.</li>
+        </ol>
+        <h3>Frame Rate And Accuracy</h3>
+        <p>The panel shows the detected MTC rate separately from the frame-rate override. Automatic uses MTC’s four rate codes: 24, 25, 29.97 drop-frame, or 30 fps. The override also supports 23.976 and 29.97 non-drop for project setups whose exact rate is not expressed by those MTC codes. Use an override only when you know the session rate; this cannot make an incorrectly configured DAW output correct. Marker Offset shifts marker placement by whole frames; leave it at zero unless you have measured a consistent offset.</p>
+        <p>MTC is frame-based, not sample-accurate. The app interpolates between timecode updates for a smooth display and stores marker positions as frame positions. Drop-frame labels use a semicolon. While using MTC without MMC, the app infers playback from advancing timecode and pauses when it becomes stationary.</p>
+        <p>Send both MTC and MMC for the clearest transport state. MMC Play and Stop explicitly control the recording light. When MMC has not arrived, advancing MTC acts as a fallback; stationary MTC does not indicate playback.</p>
+        <h3>Browser Requirements And Troubleshooting</h3>
+        <ul>
+          <li>On macOS, use a desktop browser with Web MIDI support, such as Chrome or Edge. Safari does not currently expose Web MIDI. Web MIDI requires HTTPS or localhost and browser permission; see <a href="https://developer.mozilla.org/en-US/docs/Web/API/Web_MIDI_API">the Web MIDI API reference</a>.</li>
+          <li>MIDI access is optional. Without it, the tracker remains usable by touch and keyboard.</li>
+          <li>If the input list is empty, confirm the loopback port is running, the DAW is outputting to it, and reload the page after creating the port.</li>
+          <li>If timecode appears but the recording light does not follow Play/Stop, verify MMC output and the selected input.</li>
+          <li>If the timecode rate looks wrong, compare the DAW session rate with the detected rate. Use the override only when you know the correct rate.</li>
+        </ul>
+      </section>
+
+      <section class="manual-section" id="privacy">
+        <h2>Local Data And Privacy</h2>
+        <p>Marker history exists in the page while it is open. MIDI mappings are saved in the browser’s local storage and can be exported as a preset. MIDI device access requires browser permission and is requested only when you choose a MIDI connection action. The app does not send MIDI data to the DAW.</p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

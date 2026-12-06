@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080b10">
+  <title>Take Tracker — Beta 1</title>
+  <link rel="stylesheet" href="./style.css?v=25" type="text/css">
+  <script src="app.js?v=1" defer></script>
+</head>
+<body class="live-concert-mode">
+  <main class="app-shell">
+    <header class="topbar">
+      <a class="wordmark" href="#" aria-label="Take Tracker home"><span class="wordmark-mark">T</span> TAKE TRACKER</a>
+      <div class="topbar-actions">
+        <button class="mode-toggle-button" id="mode-toggle-button" type="button" aria-label="Switch to Recording Session mode">Live Concert</button>
+        <button class="topbar-tool-button" id="tools-menu-button" type="button" aria-expanded="false" aria-controls="tools-menu">Tools</button>
+        <a class="manual-button" href="./manual.html">Manual</a>
+        <p class="session-label"><span class="status-dot" id="status-dot"></span><span id="status-text">READY</span></p>
+      </div>
+    </header>
+
+    <nav class="tools-menu" id="tools-menu" aria-label="Setup tools" hidden>
+      <button type="button" id="midi-map-button" aria-expanded="false" aria-controls="midi-map-panel">Map MIDI Controller</button>
+      <button type="button" id="daw-sync-button" aria-expanded="false" aria-controls="daw-sync-panel">DAW Timecode Sync</button>
+    </nav>
+
+    <section class="daw-sync-panel" id="daw-sync-panel" aria-labelledby="daw-sync-title" hidden>
+      <div class="utility-panel-heading">
+        <div><p class="eyebrow">OPTIONAL DAW INPUT</p><h2 id="daw-sync-title">DAW Timecode Sync</h2></div>
+        <button class="midi-close-button" id="daw-sync-close" type="button" aria-label="Close DAW sync setup">×</button>
+      </div>
+      <p class="utility-intro">The app listens for MTC timecode and MMC Play/Stop from your DAW. It sends no MIDI back. While synchronized, the DAW controls the running light and marker positions.</p>
+      <div class="midi-connection-row daw-connection-row">
+        <button class="button midi-connect-button" id="daw-midi-connect" type="button">Enable MIDI Access</button>
+        <label class="midi-device-label" for="daw-source">DAW PROFILE</label>
+        <select id="daw-source" aria-label="Choose DAW and operating system"><option value="sequoia-windows">Sequoia (Windows)</option><option value="protools-windows">Pro Tools (Windows)</option><option value="protools-mac">Pro Tools (macOS)</option></select>
+        <label class="midi-device-label" for="daw-midi-input">MIDI INPUT</label>
+        <select id="daw-midi-input" aria-label="DAW MIDI input"><option value="">Select DAW MIDI input</option></select>
+      </div>
+      <div class="sync-connection-indicator" id="sync-connection-indicator" data-state="disconnected" role="status" aria-live="polite">
+        <span class="sync-connection-light" aria-hidden="true"></span>
+        <span id="sync-connection-label">Disconnected · select a MIDI input</span>
+      </div>
+      <div class="sysex-status-indicator" id="sysex-status-indicator" data-state="unknown" tabindex="0" role="status" aria-live="polite" aria-describedby="sysex-status-tooltip">
+        <span class="sysex-status-light" aria-hidden="true"></span>
+        <span class="sysex-status-copy"><strong>MMC / SysEx</strong><span id="sysex-status-label">Not checked · enable DAW MIDI</span></span>
+        <span class="sysex-status-tooltip" id="sysex-status-tooltip" role="tooltip">MMC Play/Stop arrives through MIDI System Exclusive. If SysEx is unavailable or no MMC is received, MTC timecode can still sync, but playback is inferred from moving timecode and the recording light may not follow DAW Play/Stop exactly.</span>
+      </div>
+      <div class="sync-readouts">
+        <p><span>Transport</span><strong id="daw-transport-state">Not connected</strong></p>
+        <p><span>Detected MTC rate</span><strong id="daw-frame-rate">—</strong></p>
+        <label for="daw-frame-rate-override">Frame-rate override <select id="daw-frame-rate-override" aria-label="Override detected timecode frame rate">
+          <option value="auto">Automatic</option><option value="23.976">23.976 fps</option><option value="24">24 fps</option><option value="25">25 fps</option>
+          <option value="29.97ndf">29.97 fps non-drop</option><option value="29.97df">29.97 fps drop-frame</option>
+          <option value="30">30 fps</option>
+        </select></label>
+        <label for="daw-frame-offset">Marker offset <input id="daw-frame-offset" type="number" min="-100" max="100" step="1" value="0" aria-label="Adjust received timecode by frames"><span>frames</span></label>
+      </div>
+      <p class="midi-status" id="daw-sync-status" role="status">Enable MIDI access, choose a DAW profile, then select its virtual MIDI input.</p>
+      <details class="sync-setup-notes" id="sequoia-setup-notes" hidden>
+        <summary>Sequoia setup for Windows</summary>
+        <ol>
+          <li>Run Sequoia and this page on the same Windows PC. Create a MIDI 1.0 loopback port with <a href="https://www.tobias-erichsen.de/software/loopmidi.html" target="_blank" rel="noreferrer">loopMIDI</a> (keep it running) or <a href="https://microsoft.github.io/MIDI/tools/midiloopbacksetup/" target="_blank" rel="noreferrer">Windows MIDI Services Basic Loopback</a> if available.</li>
+          <li>In Sequoia, enable Synchronization Active and MTC Output, then choose the loopback MIDI output. In Project Properties → MMC Settings, enable Send MMC and choose the same output.</li>
+          <li>Grant MIDI access and select the matching input above. Serve this page over HTTPS or localhost. Keep Sequoia's Receive MMC disabled for one-way operation.</li>
+          <li>Send both MTC and MMC. MTC supplies position; MMC supplies explicit Play/Stop. The app displays detected MTC rate and follows advancing MTC if connected during playback before receiving MMC.</li>
+        </ol>
+      </details>
+      <details class="sync-setup-notes" id="protools-windows-setup-notes" hidden>
+        <summary>Pro Tools setup for Windows</summary>
+        <ol>
+          <li>Run Pro Tools and this page on the same Windows PC. Create a MIDI 1.0 loopback port with loopMIDI (keep it running) or Windows MIDI Services Basic Loopback if available.</li>
+          <li>Set the session's Timecode Rate in Setup → Session. In Setup → Peripherals → Synchronization, select the loopback output as MTC Generator Port. Show Synchronization in the Transport and enable Gen MTC. See <a href="https://apps.avid.com/ProToolsHelp/version2024.10/enu/Content/Pro%20Tools%20Reference%20Guide/Part11_Sync_and_Video/Generating_Timecode.htm" target="_blank" rel="noreferrer">Avid’s MTC generation guide</a>.</li>
+          <li>In Setup → Peripherals → Machine Control, enable MIDI Machine Control Master and select the same loopback as MIDI Out Port. MMC options can vary by Pro Tools edition and version; see <a href="https://resources.avid.com/SupportFiles/PT/Pro_Tools_Reference_Guide_2024.3.pdf#page=190" target="_blank" rel="noreferrer">Avid’s Machine Control guide</a>.</li>
+          <li>Grant MIDI access and select the matching input above. Pro Tools can generate MTC without Sync X/SYNC HD; this one-way setup does not require the app to send MIDI back.</li>
+        </ol>
+      </details>
+      <details class="sync-setup-notes" id="protools-mac-setup-notes" hidden>
+        <summary>Pro Tools setup for macOS</summary>
+        <ol>
+          <li>Run Pro Tools and this page on the same Mac. In Audio MIDI Setup, choose Window → Show MIDI Studio, open the IAC Driver, turn on “Device is online,” add a bus if needed, and click Apply. See <a href="https://support.apple.com/en-am/guide/audio-midi-setup/ams1013/3.6/mac/27" target="_blank" rel="noreferrer">Apple’s IAC Driver instructions</a>.</li>
+          <li>In Pro Tools, set the session Timecode Rate in Setup → Session. Under Setup → Peripherals → Synchronization, select the IAC bus as MTC Generator Port. Show Synchronization in the Transport and enable Gen MTC. Pro Tools can generate MTC without Sync X/SYNC HD; see <a href="https://apps.avid.com/ProToolsHelp/versioncurrent/enu/Content/Pro%20Tools%20Reference%20Guide/Part11_Sync_and_Video/Generating_Timecode.htm" target="_blank" rel="noreferrer">Avid’s MTC guide</a>.</li>
+          <li>For explicit Play/Stop, configure MIDI Machine Control Master under Setup → Peripherals → Machine Control and choose the same IAC bus as MIDI Out. If MMC is unavailable in your edition/setup, MTC still supplies position and the app infers playback from advancing timecode.</li>
+          <li>Open the app in a desktop browser with Web MIDI support, grant MIDI access, and select the IAC bus input. Allow System Exclusive access if you want MMC Play/Stop; if you deny it, MTC position still works and playback is inferred. Use HTTPS or localhost. Safari does not currently provide Web MIDI; Chrome or Edge is recommended.</li>
+        </ol>
+      </details>
+    </section>
+
+    <section class="midi-map-panel" id="midi-map-panel" aria-labelledby="midi-map-title" hidden>
+      <div class="midi-map-heading">
+        <div><p class="eyebrow">CONTROLLER SETUP</p><h2 id="midi-map-title">MIDI Mapping</h2></div>
+        <button class="midi-close-button" id="midi-map-close" type="button" aria-label="Close MIDI mapping">×</button>
+      </div>
+      <div class="midi-connection-row">
+        <button class="button midi-connect-button" id="midi-connect" type="button">Connect MIDI</button>
+        <label class="midi-device-label" for="midi-input">INPUT DEVICE</label>
+        <select id="midi-input" aria-label="MIDI input device">
+          <option value="">Select a MIDI input</option>
+        </select>
+      </div>
+      <p class="midi-status" id="midi-status" role="status">Connect a controller, then choose an input.</p>
+      <div class="midi-learn-list" aria-label="MIDI action mappings">
+        <div class="midi-learn-row"><span>Record toggle</span><span class="midi-assignment" data-midi-assignment="record">Not mapped</span><button class="midi-learn-button" type="button" data-midi-learn="record">Learn</button></div>
+        <div class="midi-learn-row"><span>Stop</span><span class="midi-assignment" data-midi-assignment="stop">Not mapped</span><button class="midi-learn-button" type="button" data-midi-learn="stop">Learn</button></div>
+        <div class="midi-learn-row" data-mode-action="recording" hidden><span>Take</span><span class="midi-assignment" data-midi-assignment="take">Not mapped</span><button class="midi-learn-button" type="button" data-midi-learn="take">Learn</button></div>
+        <div class="midi-learn-row" data-mode-action="recording" hidden><span>False Take</span><span class="midi-assignment" data-midi-assignment="falseTake">Not mapped</span><button class="midi-learn-button" type="button" data-midi-learn="falseTake">Learn</button></div>
+        <div class="midi-learn-row" data-mode-action="concert"><span>New Piece</span><span class="midi-assignment" data-midi-assignment="piece">Not mapped</span><button class="midi-learn-button" type="button" data-midi-learn="piece">Learn</button></div>
+        <div class="midi-learn-row" data-mode-action="concert"><span>Movement</span><span class="midi-assignment" data-midi-assignment="movement">Not mapped</span><button class="midi-learn-button" type="button" data-midi-learn="movement">Learn</button></div>
+        <div class="midi-learn-row" data-mode-action="concert"><span>Intermission</span><span class="midi-assignment" data-midi-assignment="intermission">Not mapped</span><button class="midi-learn-button" type="button" data-midi-learn="intermission">Learn</button></div>
+        <div class="midi-learn-row"><span>Noise</span><span class="midi-assignment" data-midi-assignment="noise">Not mapped</span><button class="midi-learn-button" type="button" data-midi-learn="noise">Learn</button></div>
+      </div>
+      <div class="midi-map-footer">
+        <span>Choose Learn, then press the controller button.</span>
+        <button id="midi-clear-mappings" type="button">Clear Mappings</button>
+      </div>
+      <div class="midi-preset-actions">
+        <button class="midi-preset-button" id="midi-preset-export" type="button">Export Preset</button>
+        <button class="midi-preset-button" id="midi-preset-import" type="button">Import Preset</button>
+        <input class="visually-hidden" id="midi-preset-file" type="file" accept=".json,application/json" aria-label="Choose a MIDI map preset file">
+      </div>
+      <p class="midi-preset-help">Export saves your MIDI map as a JSON file. Import replaces the current map; if a device is selected, the imported controls will use it.</p>
+    </section>
+
+    <section class="share-panel" id="share-panel" aria-labelledby="share-title" hidden>
+      <div class="share-panel-heading">
+        <div><p class="eyebrow">EXPORT CURRENT MODE</p><h2 id="share-title">Share Markers</h2></div>
+        <button class="midi-close-button" id="share-close" type="button" aria-label="Close share options">×</button>
+      </div>
+      <p class="share-mode-note" id="share-mode-note">Live Concert markers</p>
+      <div class="share-actions">
+        <div class="share-option"><p class="share-format">CSV marker list</p><button class="button share-action-button" id="share-csv-button" type="button">Share</button></div>
+        <div class="share-option"><p class="share-format">SMPTE MIDI markers · Pro Tools / REAPER</p><button class="button share-action-button" id="share-midi-button" type="button">Share</button></div>
+        <div class="share-option sequoia-export-option">
+          <p class="share-format">Sequoia Audio Markers · WAV</p>
+          <label class="share-file-label" for="sequoia-audio-file">Recording WAV
+            <input id="sequoia-audio-file" type="file" accept=".wav,audio/wav">
+          </label>
+          <label class="share-file-label" for="sequoia-audio-start-timecode">WAV Start Timecode
+            <input id="sequoia-audio-start-timecode" type="text" value="00:00:00:00" placeholder="HH:MM:SS:FF or HH:MM:SS;FF">
+          </label>
+          <button class="button share-action-button" id="share-sequoia-button" type="button">Share</button>
+        </div>
+        <div class="share-option"><p class="share-format">REAPER marker project (.rpp)</p><button class="button share-action-button" id="share-reaper-button" type="button">Share</button></div>
+      </div>
+      <p class="share-help">All filenames start with the same date and mode. Use SMPTE MIDI markers for Pro Tools and REAPER, a marked copy of your recording WAV for Sequoia audio markers, and the native .rpp marker list for REAPER. Pro Tools imports MIDI markers only when the session has no existing markers. On mobile, Share opens the device share sheet when available; on desktop, it downloads the file.</p>
+    </section>
+
+    <section class="workspace" aria-label="Recording controls and take history">
+      <div class="workspace-heading">
+        <div>
+          <p class="eyebrow" id="session-mode-label">LIVE CONCERT</p>
+          <h1 id="session-title">Live Concert Tracker</h1>
+        </div>
+        <button class="log-toggle" id="log-toggle" type="button" aria-controls="history-panel" aria-expanded="true">
+          <span class="log-toggle-icon" aria-hidden="true">▤</span>
+          <span id="log-toggle-label">Hide session log</span>
+          <span class="log-toggle-arrow" aria-hidden="true">↗</span>
+        </button>
+      </div>
+
+      <section class="tracker-overview" aria-label="Current take and session timecode">
+        <section class="take-counter" id="take-counter" aria-label="Current piece and movement">
+          <p class="eyebrow" id="counter-label">CURRENT PIECE</p>
+          <div class="take-number-line"><span id="take-number">—</span><span id="take-suffix" class="take-suffix"></span></div>
+        </section>
+
+        <div class="timer-card" id="timer-card" aria-live="off">
+          <div class="timer-topline"><span>SESSION TIMECODE</span><span class="live-label" id="live-label">STANDBY</span></div>
+          <time id="timecode" class="timecode">00:00:00</time>
+        </div>
+      </section>
+
+      <section class="control-panel" aria-label="Recording controls">
+        <div class="transport-controls" aria-label="Recording controls">
+          <button class="button button-record" id="record-button" type="button" aria-pressed="false"><span class="button-icon record-icon" aria-hidden="true"></span><span>Record</span><kbd>R</kbd></button>
+          <button class="button button-stop" id="stop-button" type="button" aria-describedby="stop-hold-help">
+            <span class="button-icon stop-icon" aria-hidden="true"></span>
+            <span class="stop-label">Stop</span>
+            <span class="stop-hover-label" aria-hidden="true">Hold to Stop</span>
+            <span class="stop-countdown" id="stop-countdown" aria-live="polite" hidden></span>
+            <kbd>S</kbd>
+          </button>
+        </div>
+        <div class="marker-controls">
+          <button class="button button-marker" id="take-button" type="button" hidden><span class="button-icon take-icon" aria-hidden="true">+</span><span>Take</span><kbd>T</kbd></button>
+          <button class="button button-marker" id="false-button" type="button" hidden><span class="button-icon false-icon" aria-hidden="true">×</span><span>False Take</span><kbd>F</kbd></button>
+          <button class="button button-marker" id="piece-button" type="button"><span class="button-icon" aria-hidden="true">♬</span><span>New Piece</span><kbd>P</kbd></button>
+          <button class="button button-marker" id="movement-button" type="button"><span class="button-icon" aria-hidden="true">↳</span><span>Movement</span><kbd>M</kbd></button>
+          <button class="button button-marker" id="intermission-button" type="button"><span class="button-icon" aria-hidden="true">Ⅱ</span><span>Intermission</span><kbd>I</kbd></button>
+          <button class="button button-marker" id="noise-button" type="button"><span class="button-icon noise-icon" aria-hidden="true">≈</span><span>Noise</span><kbd>N</kbd></button>
+        </div>
+        <div class="bottom-controls">
+          <button class="reset-button" id="reset-button" type="button" title="Clear this session and start over">Reset Session</button>
+          <button class="share-button" id="share-toggle-button" type="button" aria-expanded="false" aria-controls="share-panel">Share</button>
+        </div>
+      </section>
+      <span class="visually-hidden" id="stop-hold-help">Hold Stop for three seconds to stop recording. Releasing early cancels the countdown.</span>
+
+      <aside class="history-panel" id="history-panel" aria-labelledby="history-title">
+        <div class="history-heading">
+          <div><p class="eyebrow">SESSION LOG</p><h2 id="history-title">Marker History</h2></div>
+          <button class="db-labs-lockup" id="developer-logo-trigger" type="button" aria-label="Hold the dB Labs logo for three seconds to open the developer overview" title="Hold for 3 seconds to open the developer overview">
+            <svg class="db-labs-logo" viewBox="0 0 74 48" aria-hidden="true" focusable="false">
+              <defs><linearGradient id="labs-wave-gradient" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ff4f87"/><stop offset="1" stop-color="#ffc45c"/></linearGradient></defs>
+              <path d="M4 25h5l3-8 5 17 5-25 5 31 5-27 5 20 4-9h5" fill="none" stroke="url(#labs-wave-gradient)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <text x="52" y="34" fill="url(#labs-wave-gradient)" font-family="Georgia,serif" font-size="19" font-weight="700" letter-spacing="-2">dB</text>
+            </svg>
+            <span class="db-labs-name">Labs</span>
+          </button>
+        </div>
+        <div class="history-columns" aria-hidden="true"><span>MARKER</span><span id="marker-reference-heading">PIECE / MOVEMENT</span><span>TIMECODE</span><span></span></div>
+        <ol class="marker-list" id="marker-list" aria-live="polite" aria-relevant="additions">
+          <li class="empty-state" id="empty-state"><span class="empty-glyph">◷</span><span>Your markers will appear here</span></li>
+        </ol>
+        <footer class="history-footer"><span><span class="footer-dot"></span>SESSION LOG</span><span id="history-state">WAITING FOR RECORD</span></footer>
+      </aside>
+    </section>
+
+  </main>
+
+  <dialog class="beta-panel" id="beta-panel" aria-labelledby="beta-panel-title">
+    <div class="beta-panel-shell">
+      <header class="beta-panel-heading">
+        <div>
+          <p class="eyebrow">TECHNICAL OVERVIEW · HOLD D + B FOR 3 SECONDS</p>
+          <h2 id="beta-panel-title">Take Tracker · Beta 1</h2>
+          <p class="beta-panel-lead">A working guide to the tracker’s timing model, marker data, MIDI/DAW paths, exports, known limits, and build progress.</p>
+        </div>
+        <button class="midi-close-button" id="beta-panel-close" type="button" aria-label="Close technical overview" autofocus>×</button>
+      </header>
+
+      <div class="beta-version-strip">
+        <div><span>BUILD</span><strong>Beta 1</strong></div>
+        <div><span>VERSION DATE</span><strong>2026-12-06</strong></div>
+        <div><span>STATE</span><strong>Feature baseline · validation ongoing</strong></div>
+      </div>
+
+      <div class="beta-panel-content">
+        <section class="beta-doc-section beta-diagnostics" aria-labelledby="diagnostics-heading">
+          <div class="beta-diagnostics-heading">
+            <div><p class="beta-section-kicker">LIVE HEALTH AND COMPATIBILITY</p><h3 id="diagnostics-heading">Diagnostics</h3></div>
+            <div class="beta-diagnostics-actions"><button class="beta-utility-button" id="diagnostics-copy" type="button">Copy Diagnostics</button><button class="beta-utility-button" id="diagnostics-clear" type="button">Clear Log</button></div>
+          </div>
+          <div class="beta-status-grid" aria-label="Current app status">
+            <div class="beta-status-card"><span class="beta-status-light" id="diag-secure-light" data-state="unknown" aria-hidden="true"></span><div><strong>Secure Page</strong><span id="diag-secure-label">Checking…</span></div></div>
+            <div class="beta-status-card"><span class="beta-status-light" id="diag-midi-light" data-state="unknown" aria-hidden="true"></span><div><strong>Web MIDI</strong><span id="diag-midi-label">Checking…</span></div></div>
+            <div class="beta-status-card"><span class="beta-status-light" id="diag-daw-light" data-state="unknown" aria-hidden="true"></span><div><strong>DAW Input</strong><span id="diag-daw-label">Not selected</span></div></div>
+            <div class="beta-status-card"><span class="beta-status-light" id="diag-timecode-light" data-state="unknown" aria-hidden="true"></span><div><strong>Timecode</strong><span id="diag-timecode-label">No timecode yet</span></div></div>
+            <div class="beta-status-card"><span class="beta-status-light" id="diag-transport-light" data-state="unknown" aria-hidden="true"></span><div><strong>Transport</strong><span id="diag-transport-label">Waiting for DAW</span></div></div>
+            <div class="beta-status-card"><span class="beta-status-light" id="diag-sysex-light" data-state="unknown" aria-hidden="true"></span><div><strong>MMC / SysEx</strong><span id="diag-sysex-label">Not checked</span></div></div>
+            <div class="beta-status-card"><span class="beta-status-light" id="diag-clock-light" data-state="unknown" aria-hidden="true"></span><div><strong>Marker Clock</strong><span id="diag-clock-label">Local stopwatch</span></div></div>
+            <div class="beta-status-card"><span class="beta-status-light" id="diag-export-light" data-state="ready" aria-hidden="true"></span><div><strong>Export Readiness</strong><span id="diag-export-label">CSV and seconds formats ready</span></div></div>
+          </div>
+          <div class="beta-compat-grid">
+            <div class="beta-compat-card"><h4>Browser And Platform</h4><p id="diag-browser-compat">Checking browser capabilities…</p></div>
+            <div class="beta-compat-card"><h4>DAW Profile</h4><p id="diag-daw-compat">Choose a profile in Tools → DAW Timecode Sync. Sequoia requires Windows; Pro Tools supports Windows and macOS profiles; REAPER can use the available MIDI loopback route.</p></div>
+            <div class="beta-compat-card"><h4>Marker Export Compatibility</h4><p>CSV is a review list. SMPTE MIDI markers target Pro Tools and REAPER. REAPER project markers use seconds. Sequoia audio markers are written into a marked WAV copy. Validate imports and marker positions in the target DAW version before relying on them for delivery.</p></div>
+          </div>
+          <div class="beta-log-heading"><div><h4>Compatibility And Event Log</h4><p>Recent connection, timecode, transport, and export events. Marker names, device names, and device IDs are never added.</p></div><span id="diagnostics-log-count">0 events</span></div>
+          <ol class="beta-event-log" id="diagnostics-log" aria-live="polite" aria-relevant="additions text"><li class="beta-event-empty">No diagnostic events yet. Connect a MIDI input or use an export to populate this log.</li></ol>
+          <p class="beta-privacy-note">Copy Diagnostics includes app version, browser/platform summary, selected DAW profile, permission and connection states, frame rate, clock source, and recent technical events. It excludes marker history and MIDI device identifiers. The log stays in this page’s memory, is never sent automatically, and clears when you clear it or reload.</p>
+        </section>
+
+        <section class="beta-doc-section">
+          <h3>1. How The App Runs</h3>
+          <p>The tracker is a static browser app: <code>index.html</code> provides the controls, <code>style.css</code> handles layout and mobile scaling, and <code>app.js</code> manages time, markers, MIDI, sync, and exports. It does not need a server-side database. The active marker histories live in memory and are cleared by Reset Session or a page reload. MIDI controller mappings are stored separately in this browser’s local storage and can be exported/imported as JSON.</p>
+          <p>Each marker records its type, mode-specific label, time, and—when DAW sync is active—frame position and frame-rate metadata. Recording Session and Live Concert keep separate histories so take numbering cannot affect piece numbering. Deleting a marker recalculates later take/piece labels from the remaining markers in chronological order.</p>
+        </section>
+
+        <section class="beta-doc-section">
+          <h3>2. Clock And Precision</h3>
+          <ul>
+            <li><strong>Without DAW sync:</strong> the local stopwatch starts on the first Record press. Record toggles pause/resume; Stop pauses only after its three-second hold. Each marker captures the stopwatch time at the instant its button or MIDI action is handled. These are elapsed session seconds, not the DAW’s absolute transport position.</li>
+            <li><strong>With DAW sync:</strong> incoming MTC quarter-frame messages define the timeline position. Eight quarter-frame pieces are assembled into hours, minutes, seconds, frames, and a rate code. The app interpolates between updates for a smooth display, but the saved marker uses a frame position, not audio samples.</li>
+            <li><strong>Transport state:</strong> MMC Play/Stop SysEx explicitly tells the app whether the DAW is moving. When MMC is unavailable, changing MTC is used as a fallback indication of playback; stationary MTC pauses the app indicator. This inference can mistake a timecode jump or scrub for playback.</li>
+            <li><strong>Rates:</strong> automatic MTC identifies 24, 25, 29.97 drop, or 30 fps. A manual override also covers 23.976 and 29.97 non-drop. Drop-frame skips frame labels to keep clock time close to real time; it does not drop audio.</li>
+            <li><strong>Formats:</strong> unsynced CSV is <code>HH:MM:SS.mmm</code>, rounded to milliseconds. SMPTE is <code>HH:MM:SS:FF</code>, where <code>FF</code> is a frame count. A colon/semicolon and three decimal digits are different time representations.</li>
+          </ul>
+          <p>The two clock paths stay separate so the app never pretends its stopwatch is a DAW timecode. Frame rate does not change local elapsed-time CSV or REAPER seconds. It matters to SMPTE MIDI timing, synced marker interpretation, and a nonzero Sequoia WAV Start Timecode. Sequoia audio-marker offsets themselves are measured in samples in the chosen WAV.</p>
+        </section>
+
+        <section class="beta-doc-section">
+          <h3>3. Marker Lifecycle And Controls</h3>
+          <h4>What Happens When You Add A Marker</h4>
+          <ol>
+            <li>A button, keyboard shortcut, or learned MIDI action calls the same marker action. The action first calculates its mode-specific label—for example, <code>Take 2b</code>, <code>Piece 3.II</code>, or <code>Noise</code>.</li>
+            <li>The tracker takes one clock snapshot. With valid DAW timecode, it stores the current interpolated frame, frame-rate ID, and displayed SMPTE label. Otherwise it stores elapsed milliseconds from the local stopwatch.</li>
+            <li>The marker record also gets a unique in-page ID, type, icon, and take/piece reference. It is added to the active mode’s in-memory history and rendered at the top of the list.</li>
+            <li>Exports sort a copy of that history from earliest to latest. The visible list remains newest first so the last action is easy to inspect.</li>
+          </ol>
+          <p>Record and Stop change the running state; they do not add take/piece markers. In DAW mode, Play/Stop transport controls the running light and red recording highlight. The app treats DAW playback and recording alike and does not detect a DAW’s separate record-enable state.</p>
+          <h4>Mode Numbering And Corrections</h4>
+          <div class="beta-doc-table-wrap"><table class="beta-doc-table">
+            <thead><tr><th>Mode</th><th>Action</th><th>Shortcut</th><th>Numbering effect</th></tr></thead>
+            <tbody>
+              <tr><td>Both</td><td>Record / pause</td><td>R</td><td>Starts or resumes the local clock.</td></tr>
+              <tr><td>Both</td><td>Stop</td><td>Hold S for 3 sec</td><td>Stops only after a continuous hold; early release cancels.</td></tr>
+              <tr><td>Both</td><td>Noise</td><td>N</td><td>Adds a marker without incrementing a take or piece.</td></tr>
+              <tr><td>Recording Session</td><td>Take / False Take</td><td>T / F</td><td>Take increments the number; False Take adds a, b, c… to the current number.</td></tr>
+              <tr><td>Live Concert</td><td>New Piece / Movement</td><td>P / M</td><td>Piece increments the number; Movement adds I, II, III… to it.</td></tr>
+              <tr><td>Live Concert</td><td>Intermission</td><td>I</td><td>Adds a marker without changing the piece number.</td></tr>
+            </tbody>
+          </table></div>
+          <p>Take, false-take, piece, and movement labels are derived from the surviving markers in chronological order. Deleting an earlier marker can therefore renumber later markers; the history display and exports are recalculated together. Each mode’s numbering is independent. Reset clears both histories and counters after confirmation, but leaves MIDI mappings intact. Marker history is memory-only in Beta 1 and is lost on reload.</p>
+        </section>
+
+        <section class="beta-doc-section">
+          <h3>4. MIDI Controller And DAW Control</h3>
+          <h4>Controller Mapping</h4>
+          <p>Controller MIDI is separate from DAW-sync MIDI. After Connect, the browser requests standard MIDI access; Learn listens for an incoming note/control message and associates that input with an app action. When the message arrives again, it runs the same function as the matching button. The preset is JSON format version 1; it stores mapping data in browser local storage and imports by replacing the current map. This app does not transmit controller messages.</p>
+          <h4>DAW Sync: Position And Transport Are Separate</h4>
+          <ol>
+            <li>Open Tools → DAW Timecode Sync, choose the DAW/OS profile, request MIDI access, and select the loopback input receiving the DAW’s output. Profiles supply setup instructions; the browser ultimately listens to the selected MIDI input.</li>
+            <li>MTC answers <strong>“Where is the playhead?”</strong> It supplies timecode position and rate. MTC itself does not reliably answer whether the DAW is playing or stopped.</li>
+            <li>MMC answers <strong>“What is the transport doing?”</strong> Its Play/Stop commands are System Exclusive messages. The browser needs the SysEx permission path to read MMC. If permission is denied, MTC position can still work while transport is inferred from changing timecode.</li>
+            <li>When DAW input is selected, R and the app’s Stop hold do not command the DAW. The DAW is the transport authority; the app only mirrors its received state and stamps markers at its position.</li>
+          </ol>
+          <p>Think of the two indicators separately: the connection light says whether MIDI/timecode is arriving; the MMC/SysEx light says whether explicit transport messages were received. MTC can be connected while MMC is unavailable. In that case the clock may be correct even if the red recording indicator does not perfectly match Play/Stop. The SysEx tooltip explains this behavior.</p>
+          <p><strong>Platform route:</strong> Sequoia setup is Windows-only. Pro Tools profiles cover Windows loopback and macOS IAC. Web MIDI requires a supported browser and a secure origin such as HTTPS or localhost. The app sends no commands to the DAW, which keeps this integration one-way.</p>
+        </section>
+
+        <section class="beta-doc-section">
+          <h3>5. Export Formats</h3>
+          <div class="beta-doc-table-wrap"><table class="beta-doc-table">
+            <thead><tr><th>Export</th><th>Position basis</th><th>Use</th></tr></thead>
+            <tbody>
+              <tr><td>CSV</td><td>Unsynced: elapsed <code>HH:MM:SS.mmm</code>. Synced: captured SMPTE timecode.</td><td>Readable marker list. Date and mode form the filename stem.</td></tr>
+              <tr><td>Standard MIDI Type 1</td><td>SMPTE MIDI time division; selected/saved rate, or 25 fps fallback.</td><td>Marker meta-events for Pro Tools and REAPER. Pro Tools only imports MIDI markers when the session has no markers already.</td></tr>
+              <tr><td>REAPER .rpp</td><td>Marker positions in seconds.</td><td>Import from Region/Marker Manager; choose Merge to keep existing markers.</td></tr>
+              <tr><td>Sequoia marked WAV</td><td>WAV sample offsets calculated from each marker and the entered WAV start timecode.</td><td>Creates a copy of the selected PCM/float RIFF WAV with named audio cue markers. The source is unchanged; import/use the marked copy and enable Audio marker display.</td></tr>
+            </tbody>
+          </table></div>
+          <p>The formats differ because the DAWs store and import markers differently: CSV is a review/list format, MIDI carries timed marker events, REAPER imports its project marker data, and Sequoia audio markers live inside a WAV. All export names share <code>YYYY-MM-DD-&lt;mode&gt;</code>; format-specific suffixes identify Sequoia’s marked WAV. The Sequoia WAV path does not create CD Text or lyric markers. It currently rejects RF64, Wave64, compressed WAV, and WAVs with multiple data chunks.</p>
+        </section>
+
+        <section class="beta-doc-section">
+          <h3>6. Beta 1 Progress And Known Gaps</h3>
+          <p><strong>Implemented:</strong> two tracker modes, numbering/recalculation, marker deletion and history scrolling, keyboard/MIDI controls and preset import/export, one-way MTC/MMC receive profiles, connection/SysEx indicators, CSV/MIDI/REAPER exports, Sequoia WAV audio-marker copy, responsive layout, this technical overview, and a privacy-safe diagnostics dashboard with event log.</p>
+          <p><strong>Checked in this build:</strong> JavaScript syntax, UI element wiring, and structural checks for generated MIDI, REAPER, and marked-WAV files. <strong>Not yet confirmed:</strong> live import and timing inside each supported Pro Tools, Sequoia, and REAPER version, plus end-to-end DAW/loopback behavior across supported OS/browser combinations.</p>
+          <p><strong>Version tracking:</strong> Beta 1 is the feature baseline dated 2026-12-06. Add a dated entry here whenever behavior changes; increment the beta label for a release milestone. Keep the MIDI preset JSON version separate from the app version.</p>
+          <div class="beta-change-entry"><strong>Beta 1 · 2026-12-06</strong><span>Tracked baseline: dual modes, local and DAW timing, MIDI mapping/presets, multi-format exports, technical documentation, and live developer diagnostics.</span></div>
+        </section>
+      </div>
+
+      <footer class="beta-panel-footer"><span>Developer overview · Beta 1</span><button class="button beta-close-button" id="beta-panel-close-footer" type="button">Close</button></footer>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

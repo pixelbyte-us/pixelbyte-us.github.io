@@ -1,0 +1,2159 @@
+/*
+ * Take Tracker interactions
+ * ------------------------
+ * elapsedBeforeRun stores the time accumulated before the current recording.
+ * runStartedAt stores the performance clock value for the current run.
+ * In local mode these values pause/resume the performance clock. In DAW mode,
+ * MTC is authoritative and MMC controls the transport state.
+ */
+
+const timecode = document.querySelector("#timecode");
+const timerCard = document.querySelector("#timer-card");
+const historyPanel = document.querySelector("#history-panel");
+const markerList = document.querySelector("#marker-list");
+const emptyState = document.querySelector("#empty-state");
+const markerLogs = { recording: [], concert: [] };
+const statusText = document.querySelector("#status-text");
+const liveLabel = document.querySelector("#live-label");
+const historyState = document.querySelector("#history-state");
+const recordButton = document.querySelector("#record-button");
+const stopButton = document.querySelector("#stop-button");
+const stopCountdown = document.querySelector("#stop-countdown");
+const toast = document.querySelector("#toast");
+const takeNumberDisplay = document.querySelector("#take-number");
+const takeSuffixDisplay = document.querySelector("#take-suffix");
+const logToggle = document.querySelector("#log-toggle");
+const logToggleLabel = document.querySelector("#log-toggle-label");
+const modeToggleButton = document.querySelector("#mode-toggle-button");
+const sessionModeLabel = document.querySelector("#session-mode-label");
+const sessionTitle = document.querySelector("#session-title");
+const takeCounter = document.querySelector("#take-counter");
+const counterLabel = document.querySelector("#counter-label");
+const markerReferenceHeading = document.querySelector("#marker-reference-heading");
+const midiMapButton = document.querySelector("#midi-map-button");
+const midiMapPanel = document.querySelector("#midi-map-panel");
+const toolsMenuButton = document.querySelector("#tools-menu-button");
+const toolsMenu = document.querySelector("#tools-menu");
+const dawSyncButton = document.querySelector("#daw-sync-button");
+const dawSyncPanel = document.querySelector("#daw-sync-panel");
+const dawMidiInputSelect = document.querySelector("#daw-midi-input");
+const dawSourceSelect = document.querySelector("#daw-source");
+const sequoiaSetupNotes = document.querySelector("#sequoia-setup-notes");
+const protoolsWindowsSetupNotes = document.querySelector("#protools-windows-setup-notes");
+const protoolsMacSetupNotes = document.querySelector("#protools-mac-setup-notes");
+const dawSyncStatus = document.querySelector("#daw-sync-status");
+const dawTransportState = document.querySelector("#daw-transport-state");
+const dawFrameRate = document.querySelector("#daw-frame-rate");
+const dawFrameRateOverride = document.querySelector("#daw-frame-rate-override");
+const dawFrameOffset = document.querySelector("#daw-frame-offset");
+const syncConnectionIndicator = document.querySelector("#sync-connection-indicator");
+const syncConnectionLabel = document.querySelector("#sync-connection-label");
+const sysexStatusIndicator = document.querySelector("#sysex-status-indicator");
+const sysexStatusLabel = document.querySelector("#sysex-status-label");
+const midiInputSelect = document.querySelector("#midi-input");
+const midiStatus = document.querySelector("#midi-status");
+const midiPresetFileInput = document.querySelector("#midi-preset-file");
+const sharePanel = document.querySelector("#share-panel");
+const shareToggleButton = document.querySelector("#share-toggle-button");
+const shareModeNote = document.querySelector("#share-mode-note");
+const sequoiaWavFileInput = document.querySelector("#sequoia-audio-file");
+const sequoiaWavStartTimecodeInput = document.querySelector("#sequoia-audio-start-timecode");
+const betaPanel = document.querySelector("#beta-panel");
+const betaPanelCloseButton = document.querySelector("#beta-panel-close");
+const betaPanelFooterCloseButton = document.querySelector("#beta-panel-close-footer");
+const developerLogoTrigger = document.querySelector("#developer-logo-trigger");
+const diagnosticsLog = document.querySelector("#diagnostics-log");
+const diagnosticsLogCount = document.querySelector("#diagnostics-log-count");
+const diagnosticEvents = [];
+const diagnosticLastLogged = new Map();
+const betaChordKeys = new Set();
+
+let isRecording = false;
+let hasStarted = false;
+let elapsedBeforeRun = 0;
+let runStartedAt = 0;
+let nextTakeNumber = 1;
+let falseTakeCount = 0;
+let sessionMode = "concert";
+let concertPieceNumber = 0;
+let concertMovementNumber = 0;
+let nextMarkerId = 1;
+let toastTimeout;
+let betaChordHoldTimer = null;
+let betaChordActive = false;
+let developerLogoHoldFrame = 0;
+let developerLogoHoldStartedAt = 0;
+let developerLogoHoldSource = null;
+let midiAccess = null;
+let midiAccessAttempted = false;
+let midiAccessDenied = false;
+let activeMidiInput = null;
+let activeDawInput = null;
+const midiBoundInputs = new Set();
+let learningMidiAction = null;
+const mtcNibbles = new Array(8).fill(null);
+let mtcReceivedMask = 0;
+let lastMtcPiece = null;
+let detectedMtcRate = null;
+let latestDawPosition = null;
+let latestDawPositionAt = 0;
+let lastDawSignalAt = 0;
+let dawTransportPlaying = false;
+let lastRawDawFrame = null;
+let dawDayOffset = 0;
+let dawPlaybackDirection = 1;
+let dawMarkerOffsetFrames = 0;
+let hasReceivedMmcTransport = false;
+let dawMidiAccessAttempted = false;
+let dawInputDisconnected = false;
+let hasLoggedFirstTimecode = false;
+let lastMtcMovementAt = 0;
+let lastSyncIndicatorState = null;
+const heldMidiButtons = new Set();
+const activeMidiStopKeys = new Set();
+const STOP_HOLD_DURATION_MS = 3000;
+let stopHoldSource = null;
+let stopHoldStartedAt = 0;
+let stopHoldTimeout = null;
+let stopHoldInterval = null;
+const midiActions = {
+  record: toggleRecording,
+  take: markTake,
+  falseTake: markFalseTake,
+  piece: markNewPiece,
+  movement: markMovement,
+  intermission: markIntermission,
+  noise: markNoise
+};
+const midiActionNames = {
+  record: "Record toggle",
+  stop: "Stop",
+  take: "Take",
+  falseTake: "False Take",
+  piece: "New Piece",
+  movement: "Movement",
+  intermission: "Intermission",
+  noise: "Noise"
+};
+
+const recordingMidiActions = new Set(["record", "stop", "take", "falseTake", "noise"]);
+const concertMidiActions = new Set(["record", "stop", "piece", "movement", "intermission", "noise"]);
+
+// MIDI mappings stay in this browser so the controller only needs to be learned once.
+let midiMappings;
+try {
+  const savedMappings = JSON.parse(localStorage.getItem("takeManagerMidiMappings") || "{}");
+  midiMappings = savedMappings && typeof savedMappings === "object" ? savedMappings : {};
+} catch {
+  midiMappings = {};
+}
+
+// MTC encodes four nominal rates. Pro Tools can use additional session rates,
+// so the override also records the exact rate assumption used for markers.
+const FRAME_RATES = Object.freeze({
+  "23.976": { id: "23.976", code: 0, fps: 24000 / 1001, nominal: 24, dropFrame: false, label: "23.976 fps" },
+  "24": { id: "24", code: 0, fps: 24, nominal: 24, dropFrame: false, label: "24 fps" },
+  "25": { id: "25", code: 1, fps: 25, nominal: 25, dropFrame: false, label: "25 fps" },
+  "29.97ndf": { id: "29.97ndf", code: 3, fps: 30000 / 1001, nominal: 30, dropFrame: false, label: "29.97 fps non-drop" },
+  "29.97df": { id: "29.97df", code: 2, fps: 30000 / 1001, nominal: 30, dropFrame: true, label: "29.97 fps drop-frame" },
+  "30": { id: "30", code: 3, fps: 30, nominal: 30, dropFrame: false, label: "30 fps non-drop" },
+});
+
+const MTC_FRAME_RATES = [FRAME_RATES["24"], FRAME_RATES["25"], FRAME_RATES["29.97df"], FRAME_RATES["30"]];
+
+// Some local-file and private browsing modes block storage. MIDI should still
+// work for the open page even if the browser cannot remember its mappings.
+function saveMidiMappings() {
+  try {
+    localStorage.setItem("takeManagerMidiMappings", JSON.stringify(midiMappings));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Turn 1, 2, 3... false takes into a, b, c... and then aa, ab, etc.
+function lettersForFalseTake(count) {
+  let letters = "";
+  while (count > 0) {
+    count -= 1;
+    letters = String.fromCharCode(97 + (count % 26)) + letters;
+    count = Math.floor(count / 26);
+  }
+  return letters;
+}
+
+// A false take is a lettered attempt under the current whole take number.
+function getCurrentTakeLabel() {
+  return `${nextTakeNumber}${falseTakeCount ? lettersForFalseTake(falseTakeCount) : ""}`;
+}
+
+// Convert a movement count to the usual roman numeral form: I, II, III, etc.
+function toRomanNumeral(number) {
+  const values = [
+    [1000, "M"], [900, "CM"], [500, "D"], [400, "CD"],
+    [100, "C"], [90, "XC"], [50, "L"], [40, "XL"],
+    [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]
+  ];
+  let result = "";
+  for (const [value, numeral] of values) {
+    while (number >= value) {
+      result += numeral;
+      number -= value;
+    }
+  }
+  return result;
+}
+
+function getConcertMarkerLabel() {
+  if (concertPieceNumber === 0) return "—";
+  return concertMovementNumber
+    ? `${concertPieceNumber} · ${toRomanNumeral(concertMovementNumber)}`
+    : String(concertPieceNumber);
+}
+
+function getCurrentMarkerLabel() {
+  return sessionMode === "concert" ? getConcertMarkerLabel() : getCurrentTakeLabel();
+}
+
+function formatMarkerType(type) {
+  return ({
+    "False take": "False Take",
+    "New piece": "New Piece"
+  })[type] || type;
+}
+
+// Return the time since the first Record press, including any stopped gaps.
+function getElapsedTime() {
+  if (activeDawInput) {
+    return latestDawPosition !== null ? getDawPosition().milliseconds : 0;
+  }
+  if (!isRecording) return elapsedBeforeRun;
+  return elapsedBeforeRun + (performance.now() - runStartedAt);
+}
+
+// Display the session time as hours, minutes, and seconds.
+function formatTime(milliseconds) {
+  const totalSeconds = Math.floor(milliseconds / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":");
+}
+
+function selectedFrameRate() {
+  const override = dawFrameRateOverride?.value;
+  if (override && override !== "auto" && FRAME_RATES[override]) return FRAME_RATES[override];
+  return detectedMtcRate;
+}
+
+function rateFromCode(code) {
+  return MTC_FRAME_RATES[code] || null;
+}
+
+function rateById(rateId) {
+  return rateId ? FRAME_RATES[rateId] || null : null;
+}
+
+function timecodeToFrameIndex(hours, minutes, seconds, frames, rate) {
+  const nominal = rate.nominal || Math.round(rate.fps);
+  const nominalFrames = ((hours * 3600 + minutes * 60 + seconds) * nominal) + frames;
+  if (!rate.dropFrame) return nominalFrames;
+  const totalMinutes = hours * 60 + minutes;
+  return nominalFrames - 2 * (totalMinutes - Math.floor(totalMinutes / 10));
+}
+
+function frameIndexToTimecode(frameIndex, rate) {
+  const nominal = rate.nominal || Math.round(rate.fps);
+  let labelFrames = Math.max(0, Math.floor(frameIndex));
+  if (rate.dropFrame) {
+    const framesPerTenMinutes = 17982;
+    const block = Math.floor(labelFrames / framesPerTenMinutes);
+    const remainder = labelFrames % framesPerTenMinutes;
+    const droppedMinutes = remainder < 1800 ? 0 : Math.min(9, Math.floor((remainder - 1800) / 1798) + 1);
+    labelFrames += block * 18 + droppedMinutes * 2;
+  }
+  const frame = labelFrames % nominal;
+  const wholeSeconds = Math.floor(labelFrames / nominal);
+  const seconds = wholeSeconds % 60;
+  const minutes = Math.floor(wholeSeconds / 60) % 60;
+  const hours = Math.floor(wholeSeconds / 3600) % 24;
+  const separator = rate.dropFrame ? ";" : ":";
+  return `${[hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":")}${separator}${String(frame).padStart(2, "0")}`;
+}
+
+function getDawPosition() {
+  const rate = selectedFrameRate();
+  if (!rate || latestDawPosition === null) return { milliseconds: 0, frameIndex: 0, timecode: "00:00:00:00", rate };
+  const runningFrames = dawTransportPlaying
+    ? dawPlaybackDirection * Math.floor(Math.max(0, performance.now() - latestDawPositionAt) * rate.fps / 1000)
+    : 0;
+  const frameIndex = Math.max(0, latestDawPosition + runningFrames + dawMarkerOffsetFrames);
+  const milliseconds = frameIndex * 1000 / rate.fps;
+  return { milliseconds, frameIndex, timecode: frameIndexToTimecode(frameIndex, rate), rate };
+}
+
+function updateDawSyncDisplay() {
+  if (latestDawPosition !== null && activeDawInput) {
+    const position = getDawPosition();
+    timecode.textContent = position.timecode;
+    dawFrameRate.textContent = detectedMtcRate?.label || "Waiting for MTC";
+  }
+}
+
+function updateSyncConnectionIndicator() {
+  const state = !activeDawInput
+    ? "disconnected"
+    : activeDawInput.state === "disconnected"
+      ? "lost"
+    : !lastDawSignalAt
+      ? "waiting"
+      : performance.now() - lastDawSignalAt > 2000
+        ? "idle"
+        : latestDawPosition === null
+          ? "receiving"
+          : "connected";
+  if (state === lastSyncIndicatorState) return;
+  lastSyncIndicatorState = state;
+  syncConnectionIndicator.dataset.state = state;
+  syncConnectionLabel.textContent = ({
+    disconnected: "Disconnected · select a MIDI input",
+    waiting: "Input selected · waiting for DAW MIDI",
+    receiving: "MIDI received · waiting for complete timecode",
+    connected: "Connected · receiving DAW timecode",
+    idle: "Input available · waiting for DAW timecode",
+    lost: "Signal lost · check the MIDI route"
+  })[state];
+  if (state === "connected" || state === "lost" || state === "disconnected") {
+    const previous = diagnosticLastLogged.get("input-state");
+    if (previous !== state) {
+      diagnosticLastLogged.set("input-state", state);
+      logDiagnosticEvent("DAW Input", ({ connected: "DAW MIDI timecode is arriving.", lost: "DAW MIDI signal became stale or disconnected.", disconnected: "DAW input is not selected." })[state]);
+    }
+  }
+}
+
+function updateSysexStatusIndicator() {
+  let state = "unknown";
+  let label = "Not checked · enable DAW MIDI";
+
+  if (dawMidiAccessAttempted) {
+    if (!midiAccess) {
+      state = "blocked";
+      label = "MIDI access unavailable · check permission";
+    } else if (!midiAccess.sysexEnabled) {
+      state = "warning";
+      label = "SysEx unavailable · MTC only";
+    } else if (dawInputDisconnected || activeDawInput?.state === "disconnected") {
+      state = "disconnected";
+      label = "DAW MIDI input disconnected";
+    } else if (!activeDawInput) {
+      state = "waiting";
+      label = "Permission ready · select DAW input";
+    } else if (hasReceivedMmcTransport) {
+      state = "connected";
+      label = "MMC received · transport available";
+    } else {
+      state = "waiting";
+      label = "Waiting for MMC · check DAW output";
+    }
+  }
+
+  sysexStatusIndicator.dataset.state = state;
+  sysexStatusLabel.textContent = label;
+  updateDiagnostics();
+}
+
+function updateDawProfileUi() {
+  const profile = dawSourceSelect.value;
+  const isSequoia = profile === "sequoia-windows";
+  sequoiaSetupNotes.hidden = !isSequoia;
+  protoolsWindowsSetupNotes.hidden = profile !== "protools-windows";
+  protoolsMacSetupNotes.hidden = profile !== "protools-mac";
+  if (activeDawInput && latestDawPosition === null) {
+    dawSyncStatus.textContent = `Listening for ${getDawProfileName()} MTC timecode and MMC transport.`;
+  }
+  const lastProfile = diagnosticLastLogged.get("profile");
+  if (lastProfile !== profile) {
+    diagnosticLastLogged.set("profile", profile);
+    logDiagnosticEvent("DAW Profile", `${getDawProfileName()} compatibility guidance selected.`);
+  }
+  updateDiagnostics();
+}
+
+function getDawProfileName() {
+  return ({
+    "sequoia-windows": "Sequoia",
+    "protools-windows": "Pro Tools (Windows)",
+    "protools-mac": "Pro Tools (macOS)"
+  })[dawSourceSelect.value] || "DAW";
+}
+
+function setDawTransport(playing) {
+  const wasPlaying = dawTransportPlaying;
+  if (playing && !dawTransportPlaying) dawPlaybackDirection = 1;
+  dawTransportPlaying = playing;
+  lastDawSignalAt = performance.now();
+  updateSyncConnectionIndicator();
+  if (wasPlaying !== playing) {
+    logDiagnosticEvent("Transport", `${playing ? "Play" : "Stop"} received${hasReceivedMmcTransport ? " from MMC" : " inferred from moving MTC"}.`);
+  }
+  updateDiagnostics();
+  if (activeDawInput) {
+    isRecording = playing;
+    hasStarted = true;
+    dawTransportState.textContent = playing ? "Playing · tracker active" : "Stopped · tracker paused";
+    updateDisplay();
+  }
+}
+
+function acceptMtcTimecode(hours, minutes, seconds, frames, rateCode) {
+  const priorRateId = detectedMtcRate?.id || null;
+  detectedMtcRate = rateFromCode(rateCode);
+  const rate = selectedFrameRate();
+  if (!rate) return;
+  const rawFrame = timecodeToFrameIndex(hours, minutes, seconds, frames, rate);
+  const nominal = rate.nominal || Math.round(rate.fps);
+  const framesPerDay = nominal * 24 * 60 * 60 - (rate.dropFrame ? 2 * (1440 - 144) : 0);
+  if (lastRawDawFrame !== null) {
+    const previousPosition = lastRawDawFrame + dawDayOffset;
+    const rawDifference = rawFrame - lastRawDawFrame;
+    if (rawDifference < -framesPerDay / 2) dawDayOffset += framesPerDay;
+    else if (rawDifference > framesPerDay / 2) dawDayOffset -= framesPerDay;
+    const continuousDifference = rawFrame + dawDayOffset - previousPosition;
+    if (Math.abs(continuousDifference) > 0) {
+      dawPlaybackDirection = Math.sign(continuousDifference);
+      lastMtcMovementAt = performance.now();
+      // If no MMC transport has arrived (for example, the app connected mid-play),
+      // moving timecode is a useful fallback. Stationary MTC alone does not
+      // count as running because a DAW may continue sending while stopped.
+      if (activeDawInput && !hasReceivedMmcTransport) {
+        dawTransportPlaying = true;
+        isRecording = true;
+        hasStarted = true;
+        dawTransportState.textContent = "MTC moving · tracker active";
+      }
+    }
+  }
+  lastRawDawFrame = rawFrame;
+  latestDawPosition = rawFrame + dawDayOffset;
+  latestDawPositionAt = performance.now();
+  lastDawSignalAt = latestDawPositionAt;
+  if (!hasLoggedFirstTimecode) {
+    hasLoggedFirstTimecode = true;
+    logDiagnosticEvent("Timecode", "Complete MTC timecode received.");
+  }
+  if (detectedMtcRate?.id && detectedMtcRate.id !== priorRateId) {
+    logDiagnosticEvent("Timecode", `Detected ${detectedMtcRate.label}.`);
+  }
+  dawSyncStatus.textContent = `Receiving ${getDawProfileName()} timecode at ${detectedMtcRate?.label || "unknown rate"}.`;
+  updateSyncConnectionIndicator();
+  updateDawSyncDisplay();
+  updateDisplay();
+}
+
+function handleMtcQuarterFrame(data) {
+  const piece = data[1] & 0x7f;
+  const index = (piece >> 4) & 0x07;
+  const previousIndex = lastMtcPiece;
+  lastMtcPiece = index;
+  if (previousIndex !== null && index !== (previousIndex + 1) % 8 && index !== (previousIndex + 7) % 8) {
+    mtcReceivedMask = 0;
+  }
+  mtcNibbles[index] = piece & 0x0f;
+  mtcReceivedMask |= 1 << index;
+  const isForwardComplete = index === 7 && previousIndex === 6;
+  const isReverseComplete = index === 0 && previousIndex === 1;
+  if (!(isForwardComplete || isReverseComplete)) return;
+  if (mtcReceivedMask !== 0xff || mtcNibbles.some((value) => value === null)) return;
+  // A complete MTC message contains eight nibbles; piece 7 also contains rate bits.
+  const frame = mtcNibbles[0] | ((mtcNibbles[1] & 0x01) << 4);
+  const seconds = mtcNibbles[2] | ((mtcNibbles[3] & 0x03) << 4);
+  const minutes = mtcNibbles[4] | ((mtcNibbles[5] & 0x03) << 4);
+  const hours = mtcNibbles[6] | ((mtcNibbles[7] & 0x01) << 4);
+  const rateCode = (mtcNibbles[7] >> 1) & 0x03;
+  acceptMtcTimecode(hours, minutes, seconds, frame, rateCode);
+  mtcReceivedMask = 0;
+}
+
+function handleMmc(data) {
+  if (data.length < 6 || data[0] !== 0xf0 || data[1] !== 0x7f || data[3] !== 0x06) return;
+  const command = data[4];
+  if (command === 0x02 || command === 0x03) {
+    const firstMmc = !hasReceivedMmcTransport;
+    hasReceivedMmcTransport = true;
+    updateSysexStatusIndicator();
+    if (firstMmc) logDiagnosticEvent("MMC / SysEx", "MMC transport messages received; explicit Play/Stop is available.");
+    setDawTransport(true);
+  } else if (command === 0x01) {
+    const firstMmc = !hasReceivedMmcTransport;
+    hasReceivedMmcTransport = true;
+    updateSysexStatusIndicator();
+    if (firstMmc) logDiagnosticEvent("MMC / SysEx", "MMC transport messages received; explicit Play/Stop is available.");
+    setDawTransport(false);
+  }
+}
+
+// CSV timecodes include milliseconds for more precise marker placement.
+function formatCsvTimecode(milliseconds) {
+  const roundedMilliseconds = Math.max(0, Math.round(milliseconds));
+  const wholeSeconds = Math.floor(roundedMilliseconds / 1000);
+  const fraction = roundedMilliseconds % 1000;
+  const hours = Math.floor(wholeSeconds / 3600);
+  const minutes = Math.floor((wholeSeconds % 3600) / 60);
+  const seconds = wholeSeconds % 60;
+  return `${[hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":")}.${String(fraction).padStart(3, "0")}`;
+}
+
+// Update the time readout and the recording indicators in both panels.
+function updateDisplay() {
+  timecode.textContent = latestDawPosition !== null && activeDawInput
+    ? getDawPosition().timecode
+    : formatTime(getElapsedTime());
+  takeNumberDisplay.textContent = sessionMode === "concert"
+    ? concertPieceNumber ? String(concertPieceNumber) : "—"
+    : String(nextTakeNumber);
+  takeSuffixDisplay.textContent = sessionMode === "concert"
+    ? concertMovementNumber ? `· ${toRomanNumeral(concertMovementNumber)}` : ""
+    : falseTakeCount ? lettersForFalseTake(falseTakeCount) : "";
+  document.body.classList.toggle("is-recording", isRecording);
+  document.body.classList.toggle("daw-sync-active", Boolean(activeDawInput));
+  timerCard.classList.toggle("is-recording", isRecording);
+  historyPanel.classList.toggle("is-recording", isRecording);
+  recordButton.setAttribute("aria-pressed", String(isRecording));
+
+  statusText.textContent = isRecording ? "RECORDING" : hasStarted ? "STOPPED" : "READY";
+  liveLabel.textContent = isRecording ? "● REC" : hasStarted ? "PAUSED" : "STANDBY";
+  historyState.textContent = isRecording ? "RECORDING" : hasStarted ? "SESSION PAUSED" : "WAITING FOR RECORD";
+}
+
+// R toggles recording. Starting again after Stop resumes the same timecode.
+function toggleRecording() {
+  if (activeDawInput) {
+    showToast(`Transport is controlled by ${getDawProfileName()} while sync is connected`);
+    return;
+  }
+  if (isRecording) {
+    cancelStopHold();
+    elapsedBeforeRun = getElapsedTime();
+    isRecording = false;
+  } else {
+    hasStarted = true;
+    runStartedAt = performance.now();
+    isRecording = true;
+  }
+  updateDisplay();
+}
+
+// Stop only after a continuous three-second hold; releasing early cancels it.
+function stopRecording() {
+  if (!isRecording) return;
+  elapsedBeforeRun = getElapsedTime();
+  isRecording = false;
+  updateDisplay();
+}
+
+function clearStopHold() {
+  window.clearTimeout(stopHoldTimeout);
+  window.clearInterval(stopHoldInterval);
+  stopHoldTimeout = null;
+  stopHoldInterval = null;
+  stopHoldSource = null;
+  stopHoldStartedAt = 0;
+  stopButton.classList.remove("is-stop-holding");
+  stopButton.removeAttribute("aria-label");
+  stopCountdown.hidden = true;
+  stopCountdown.textContent = "";
+}
+
+function finishStopHold(source) {
+  if (stopHoldSource !== source) return;
+  const heldFor = performance.now() - stopHoldStartedAt;
+  clearStopHold();
+  if (heldFor >= STOP_HOLD_DURATION_MS && isRecording) {
+    stopRecording();
+    showToast("Recording stopped");
+  }
+}
+
+function updateStopCountdown() {
+  if (!stopHoldSource) return;
+  const remaining = STOP_HOLD_DURATION_MS - (performance.now() - stopHoldStartedAt);
+  if (remaining <= 0) {
+    finishStopHold(stopHoldSource);
+    return;
+  }
+
+  const secondsLeft = Math.ceil(remaining / 1000);
+  const countdownText = String(secondsLeft);
+  const accessibleCountdown = `Hold to Stop. ${secondsLeft} seconds remaining.`;
+  if (stopCountdown.textContent !== countdownText) stopCountdown.textContent = countdownText;
+  if (stopButton.getAttribute("aria-label") !== accessibleCountdown) {
+    stopButton.setAttribute("aria-label", accessibleCountdown);
+  }
+}
+
+function beginStopHold(source) {
+  if (activeDawInput) {
+    showToast(`Transport is controlled by ${getDawProfileName()} while sync is connected`);
+    return;
+  }
+  if (!isRecording || stopHoldSource) return;
+  stopHoldSource = source;
+  stopHoldStartedAt = performance.now();
+  stopButton.classList.add("is-stop-holding");
+  stopCountdown.hidden = false;
+  updateStopCountdown();
+  stopHoldInterval = window.setInterval(updateStopCountdown, 80);
+  stopHoldTimeout = window.setTimeout(() => finishStopHold(source), STOP_HOLD_DURATION_MS);
+}
+
+function cancelStopHold() {
+  if (stopHoldSource) clearStopHold();
+}
+
+function handleWindowBlur() {
+  cancelStopHold();
+  clearBetaChord();
+  cancelDeveloperLogoHold();
+  heldMidiButtons.clear();
+  activeMidiStopKeys.clear();
+}
+
+const DEVELOPER_LOGO_HOLD_MS = 3000;
+
+function cancelDeveloperLogoHold() {
+  if (developerLogoHoldFrame) window.cancelAnimationFrame(developerLogoHoldFrame);
+  developerLogoHoldFrame = 0;
+  developerLogoHoldStartedAt = 0;
+  developerLogoHoldSource = null;
+  developerLogoTrigger.classList.remove("is-developer-holding");
+}
+
+function updateDeveloperLogoHold() {
+  if (!developerLogoHoldSource) return;
+  const elapsed = performance.now() - developerLogoHoldStartedAt;
+  const progress = Math.min(1, elapsed / DEVELOPER_LOGO_HOLD_MS);
+  if (progress >= 1) {
+    cancelDeveloperLogoHold();
+    if (!betaPanel.open) betaPanel.showModal();
+    return;
+  }
+  developerLogoHoldFrame = window.requestAnimationFrame(updateDeveloperLogoHold);
+}
+
+function startDeveloperLogoHold(source) {
+  if (betaPanel.open || developerLogoHoldSource) return;
+  developerLogoHoldSource = source;
+  developerLogoHoldStartedAt = performance.now();
+  developerLogoTrigger.classList.add("is-developer-holding");
+  developerLogoHoldFrame = window.requestAnimationFrame(updateDeveloperLogoHold);
+}
+
+function finishDeveloperLogoHold(source) {
+  if (developerLogoHoldSource !== source) return;
+  cancelDeveloperLogoHold();
+}
+
+function clearBetaChord() {
+  if (betaChordHoldTimer !== null) window.clearTimeout(betaChordHoldTimer);
+  betaChordHoldTimer = null;
+  betaChordActive = false;
+  betaChordKeys.clear();
+}
+
+function releaseBetaChordKey(key) {
+  betaChordKeys.delete(key);
+  if (betaChordActive || betaChordHoldTimer !== null) {
+    if (betaChordHoldTimer !== null) window.clearTimeout(betaChordHoldTimer);
+    betaChordHoldTimer = null;
+    betaChordActive = false;
+  }
+}
+
+function closeBetaPanel() {
+  if (betaPanel.open) betaPanel.close();
+}
+
+// Add a timestamped row. Markers are allowed before, during, or after recording.
+function addMarker(type, symbol, takeLabel = getCurrentMarkerLabel()) {
+  const dawPosition = activeDawInput && latestDawPosition !== null ? getDawPosition() : null;
+  // Each mode owns a separate history, but both use the same timecode clock.
+  const marker = {
+    id: nextMarkerId++,
+    type,
+    symbol,
+    reference: takeLabel,
+    elapsedMs: dawPosition?.milliseconds ?? getElapsedTime(),
+    timelineFrame: dawPosition?.frameIndex ?? null,
+    timecode: dawPosition?.timecode ?? null,
+    frameRate: dawPosition?.rate?.label ?? null,
+    frameRateCode: dawPosition?.rate?.code ?? null,
+    frameRateId: dawPosition?.rate?.id ?? null,
+    dropFrame: dawPosition?.rate?.dropFrame ?? false
+  };
+  const activeMarkers = markerLogs[sessionMode];
+  activeMarkers.unshift(marker);
+
+  // Add only the new row during a session so frequent markers stay efficient.
+  if (activeMarkers.length === 1) markerList.replaceChildren();
+  markerList.prepend(createMarkerRow(marker));
+}
+
+function createMarkerRow(marker) {
+  const row = document.createElement("li");
+  row.className = "marker-row";
+  row.dataset.type = marker.type;
+
+  const name = document.createElement("span");
+  name.className = "marker-name";
+  const markerSymbol = document.createElement("span");
+  markerSymbol.className = "marker-symbol";
+  markerSymbol.setAttribute("aria-hidden", "true");
+  markerSymbol.textContent = marker.symbol;
+  const markerLabel = document.createElement("span");
+  markerLabel.textContent = formatMarkerType(marker.type);
+  name.append(markerSymbol, markerLabel);
+
+  const take = document.createElement("span");
+  take.className = "marker-take-number";
+  take.textContent = marker.reference;
+
+  const markerTime = document.createElement("time");
+  markerTime.className = "marker-time";
+  markerTime.textContent = marker.timecode || formatTime(marker.elapsedMs);
+  markerTime.dateTime = markerTime.textContent;
+
+  const deleteButton = document.createElement("button");
+  deleteButton.type = "button";
+  deleteButton.className = "marker-delete-button";
+  deleteButton.textContent = "×";
+  deleteButton.title = "Delete marker";
+  deleteButton.setAttribute(
+    "aria-label",
+    `Delete ${formatMarkerType(marker.type)} marker at ${markerTime.textContent}`
+  );
+  deleteButton.addEventListener("click", () => deleteMarker(marker.id));
+  row.append(name, take, markerTime, deleteButton);
+  return row;
+}
+
+function renderActiveMarkerLog() {
+  const markers = markerLogs[sessionMode];
+  markerList.replaceChildren();
+  if (markers.length === 0) {
+    markerList.append(emptyState);
+    return;
+  }
+
+  const rows = document.createDocumentFragment();
+  for (const marker of markers) rows.append(createMarkerRow(marker));
+  markerList.append(rows);
+}
+
+// A successful take closes the current take number and moves the counter on.
+function markTake() {
+  addMarker("Take", "+", getCurrentTakeLabel());
+  nextTakeNumber += 1;
+  falseTakeCount = 0;
+  updateDisplay();
+}
+
+// Each false take gets the next letter: 1a, 1b... then 1aa, 1ab...
+function markFalseTake() {
+  // False takes only advance the letter suffix; the whole take number stays put.
+  falseTakeCount += 1;
+  const label = getCurrentTakeLabel();
+  addMarker("False take", "×", label);
+  updateDisplay();
+}
+
+// Concert actions use a piece number and a Roman numeral movement label.
+function markNewPiece() {
+  concertPieceNumber += 1;
+  concertMovementNumber = 0;
+  addMarker("New piece", "♬", String(concertPieceNumber));
+  updateDisplay();
+}
+
+function markMovement() {
+  if (concertPieceNumber === 0) concertPieceNumber = 1;
+  concertMovementNumber += 1;
+  addMarker("Movement", "↳", getConcertMarkerLabel());
+  updateDisplay();
+}
+
+function markIntermission() {
+  addMarker("Intermission", "Ⅱ", getConcertMarkerLabel());
+}
+
+function markNoise() {
+  addMarker("Noise", "≈");
+}
+
+// Change the visible controls, history heading, shortcut list, and MIDI learn rows.
+function toggleSessionMode() {
+  sessionMode = sessionMode === "recording" ? "concert" : "recording";
+  const isConcertMode = sessionMode === "concert";
+
+  modeToggleButton.textContent = isConcertMode ? "Live Concert" : "Recording Session";
+  modeToggleButton.setAttribute("aria-label", `Switch to ${isConcertMode ? "Recording Session" : "Live Concert"} mode`);
+  sessionModeLabel.textContent = isConcertMode ? "LIVE CONCERT" : "CLASSICAL RECORDING SESSION";
+  sessionTitle.textContent = isConcertMode ? "Live Concert Tracker" : "Take Tracker";
+  takeCounter.setAttribute("aria-label", isConcertMode ? "Current piece and movement" : "Current take number");
+  counterLabel.textContent = isConcertMode ? "CURRENT PIECE" : "CURRENT TAKE";
+  markerReferenceHeading.textContent = isConcertMode ? "PIECE / MOVEMENT" : "TAKE";
+  document.querySelector("#take-button").hidden = isConcertMode;
+  document.querySelector("#false-button").hidden = isConcertMode;
+  document.querySelector("#piece-button").hidden = !isConcertMode;
+  document.querySelector("#movement-button").hidden = !isConcertMode;
+  document.querySelector("#intermission-button").hidden = !isConcertMode;
+  document.body.classList.toggle("live-concert-mode", isConcertMode);
+  document.querySelectorAll("[data-mode-action]").forEach((row) => {
+    row.hidden = row.dataset.modeAction !== sessionMode;
+  });
+
+  if (learningMidiAction && !isMidiActionAvailable(learningMidiAction)) cancelMidiLearning();
+  shareModeNote.textContent = `${isConcertMode ? "Live Concert" : "Recording Session"} markers`;
+  if (!sharePanel.hidden) {
+    shareToggleButton.setAttribute("aria-expanded", "true");
+  }
+  renderActiveMarkerLog();
+  updateDisplay();
+}
+
+function isMidiActionAvailable(action) {
+  return (sessionMode === "concert" ? concertMidiActions : recordingMidiActions).has(action);
+}
+
+// Hide the history panel to give the tracker more room, or expand it again.
+function toggleHistory() {
+  const isExpanded = logToggle.getAttribute("aria-expanded") === "true";
+  historyPanel.hidden = isExpanded;
+  logToggle.setAttribute("aria-expanded", String(!isExpanded));
+  logToggleLabel.textContent = isExpanded ? "Show session log" : "Hide session log";
+  document.querySelector(".workspace").classList.toggle("log-hidden", isExpanded);
+}
+
+// Small confirmations make keyboard actions visible without taking focus away.
+function showToast(message) {
+  toast.textContent = message;
+  toast.classList.add("show");
+  window.clearTimeout(toastTimeout);
+  toastTimeout = window.setTimeout(() => toast.classList.remove("show"), 1500);
+}
+
+function logDiagnosticEvent(category, message) {
+  const event = { time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }), category, message };
+  diagnosticEvents.unshift(event);
+  if (diagnosticEvents.length > 100) diagnosticEvents.length = 100;
+  renderDiagnosticLog();
+}
+
+function renderDiagnosticLog() {
+  diagnosticsLog.replaceChildren();
+  if (diagnosticEvents.length === 0) {
+    const empty = document.createElement("li");
+    empty.className = "beta-event-empty";
+    empty.textContent = "No diagnostic events yet. Connect a MIDI input or use an export to populate this log.";
+    diagnosticsLog.append(empty);
+  } else {
+    for (const entry of diagnosticEvents) {
+      const row = document.createElement("li");
+      const time = document.createElement("time");
+      const category = document.createElement("span");
+      const message = document.createElement("span");
+      time.textContent = entry.time;
+      category.className = "beta-event-category";
+      category.textContent = entry.category;
+      message.textContent = entry.message;
+      row.append(time, category, message);
+      diagnosticsLog.append(row);
+    }
+  }
+  diagnosticsLogCount.textContent = `${diagnosticEvents.length} ${diagnosticEvents.length === 1 ? "event" : "events"}`;
+}
+
+function setDiagnostic(id, state, label) {
+  const light = document.querySelector(`#diag-${id}-light`);
+  const text = document.querySelector(`#diag-${id}-label`);
+  if (!light || !text) return;
+  light.dataset.state = state;
+  text.textContent = label;
+}
+
+function getBrowserCompatibilitySummary() {
+  const agent = navigator.userAgent;
+  const browserInfo = /Edg\/([\d.]+)/.exec(agent) || /Chrome\/([\d.]+)/.exec(agent) || /Firefox\/([\d.]+)/.exec(agent);
+  const safariInfo = /Version\/([\d.]+)/.exec(agent);
+  const browser = /Edg\//.test(agent) ? `Edge ${browserInfo?.[1] || ""}`.trim() : /Chrome\//.test(agent) ? `Chrome ${browserInfo?.[1] || ""}`.trim() : /Firefox\//.test(agent) ? `Firefox ${browserInfo?.[1] || ""}`.trim() : /Safari\//.test(agent) ? `Safari ${safariInfo?.[1] || ""}`.trim() : "Unknown browser";
+  const isTouchIPad = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+  const platform = /Windows/i.test(agent) ? "Windows" : /iPad|iPhone|iPod/i.test(agent) || isTouchIPad ? "iPadOS/iOS" : /Android/i.test(agent) ? "Android" : /Mac OS|Macintosh/i.test(agent) ? "macOS" : navigator.platform || "Unknown platform";
+  const midi = Boolean(navigator.requestMIDIAccess);
+  return { browser, platform, midi, secure: Boolean(window.isSecureContext) };
+}
+
+function getDiagnosticSnapshot() {
+  const environment = getBrowserCompatibilitySummary();
+  const dawState = activeDawInput
+    ? activeDawInput.state === "disconnected" ? "Disconnected" : "Selected"
+    : "Not selected";
+  const timecodeState = latestDawPosition === null ? "No complete MTC timecode received" : `${detectedMtcRate?.label || "Rate unknown"} · ${timecode.textContent}`;
+  const sysexState = midiAccess?.sysexEnabled ? (hasReceivedMmcTransport ? "Allowed · MMC received" : "Allowed · waiting for MMC") : dawMidiAccessAttempted ? "Unavailable or denied" : "Not requested";
+  const clockState = activeDawInput ? latestDawPosition === null ? "DAW selected · waiting for timecode" : "DAW timecode" : "Local stopwatch";
+  return [
+    "Take Tracker · Beta 1 · Diagnostics",
+    `Browser: ${environment.browser}`,
+    `Platform: ${environment.platform}`,
+    `Secure context: ${environment.secure ? "yes" : "no"}`,
+    `Web MIDI API: ${environment.midi ? "available" : "unavailable"}`,
+    `MIDI permission: ${midiAccess ? "granted" : midiAccessDenied ? "denied" : midiAccessAttempted ? "not granted" : "not requested"}`,
+    `DAW profile: ${getDawProfileName()}`,
+    `DAW input: ${dawState}`,
+    `Timecode: ${timecodeState}`,
+    `Transport: ${activeDawInput ? dawTransportPlaying ? hasReceivedMmcTransport ? "playing (MMC)" : "playing (inferred from MTC)" : hasReceivedMmcTransport ? "stopped (MMC)" : "unknown / stopped" : "not connected"}`,
+    `MMC / SysEx: ${sysexState}`,
+    `Marker clock: ${clockState}`,
+    `Frame-rate setting: ${selectedFrameRate()?.label || "25 fps MIDI export fallback"}`,
+    "Privacy: marker names, marker history, MIDI device names, and device identifiers are excluded.",
+    "Recent technical events:",
+    ...(diagnosticEvents.length ? diagnosticEvents.slice(0, 30).slice().reverse().map((event) => `${event.time} [${event.category}] ${event.message}`) : ["None"])
+  ].join("\n");
+}
+
+async function copyDiagnostics() {
+  const report = getDiagnosticSnapshot();
+  try {
+    await navigator.clipboard.writeText(report);
+    showToast("Diagnostics copied");
+  } catch {
+    const field = document.createElement("textarea");
+    field.value = report;
+    field.setAttribute("readonly", "");
+    field.style.position = "fixed";
+    field.style.opacity = "0";
+    document.body.append(field);
+    field.select();
+    const copied = document.execCommand("copy");
+    field.remove();
+    showToast(copied ? "Diagnostics copied" : "Copy is unavailable in this browser");
+  }
+}
+
+function updateDiagnostics() {
+  const environment = getBrowserCompatibilitySummary();
+  setDiagnostic("secure", environment.secure ? "ready" : "blocked", environment.secure ? "HTTPS or localhost" : "HTTPS required for MIDI");
+  const midiState = !environment.midi || !environment.secure || midiAccessDenied ? "blocked" : midiAccess ? "connected" : "waiting";
+  const midiLabel = !environment.midi ? "Web MIDI unavailable" : !environment.secure ? "HTTPS required for MIDI" : midiAccessDenied ? "Permission denied · check browser settings" : midiAccess ? "Permission granted" : "Supported · permission not requested";
+  setDiagnostic("midi", midiState, midiLabel);
+
+  const dawSignalAge = lastDawSignalAt ? performance.now() - lastDawSignalAt : Infinity;
+  const dawState = !activeDawInput ? "waiting" : activeDawInput.state === "disconnected" || dawInputDisconnected ? "lost" : !lastDawSignalAt ? "waiting" : dawSignalAge > 2000 ? "idle" : "connected";
+  const dawLabel = !activeDawInput ? "No DAW input selected" : dawState === "lost" ? "Input disconnected" : dawState === "waiting" ? "Port selected · awaiting signal" : dawState === "idle" ? "Port available · signal idle" : "Receiving DAW MIDI";
+  setDiagnostic("daw", dawState, dawLabel);
+
+  const timecodeAge = latestDawPositionAt ? performance.now() - latestDawPositionAt : Infinity;
+  const timecodeState = !activeDawInput ? "unknown" : latestDawPosition === null ? "waiting" : timecodeAge > 2000 ? "lost" : "connected";
+  const rateLabel = detectedMtcRate?.label || "rate not detected";
+  const timecodeAgeLabel = Number.isFinite(timecodeAge) ? `${(timecodeAge / 1000).toFixed(1)}s ago` : "—";
+  setDiagnostic("timecode", timecodeState, !activeDawInput ? "No DAW input" : latestDawPosition === null ? "Waiting for complete MTC" : timecodeState === "lost" ? `Stale · ${rateLabel} · ${timecodeAgeLabel}` : `${rateLabel} · ${timecode.textContent} · ${timecodeAgeLabel}`);
+
+  const transportLabel = !activeDawInput ? "No DAW input" : hasReceivedMmcTransport ? dawTransportPlaying ? "Playing · MMC" : "Stopped · MMC" : dawTransportPlaying ? "Playing · inferred from MTC" : latestDawPosition === null ? "Waiting for DAW timecode" : "Stopped · inferred from MTC";
+  setDiagnostic("transport", !activeDawInput ? "unknown" : hasReceivedMmcTransport ? dawTransportPlaying ? "playing" : "connected" : "waiting", transportLabel);
+
+  const sysexState = sysexStatusIndicator.dataset.state;
+  const sysexLabel = sysexStatusLabel.textContent;
+  setDiagnostic("sysex", sysexState === "connected" ? "connected" : sysexState === "blocked" || sysexState === "disconnected" ? "blocked" : sysexState === "warning" || sysexState === "waiting" ? "warning" : "unknown", sysexLabel);
+
+  setDiagnostic("clock", activeDawInput ? latestDawPosition === null ? "waiting" : "connected" : "ready", activeDawInput ? latestDawPosition === null ? "DAW selected · awaiting position" : `DAW timecode · ${rateLabel}` : `Local stopwatch · ${isRecording ? "running" : hasStarted ? "paused" : "ready"}`);
+  const exportRate = selectedFrameRate()?.label || "25 fps default";
+  setDiagnostic("export", "ready", `CSV / seconds ready · MIDI ${exportRate}`);
+
+  const browserSummary = document.querySelector("#diag-browser-compat");
+  browserSummary.textContent = `${environment.browser} on ${environment.platform}. ${environment.midi ? "Web MIDI API detected." : "Web MIDI is unavailable; keyboard and on-screen controls remain available."} ${environment.secure ? "Secure context is active." : "Use HTTPS or localhost to request MIDI access."}`;
+  const dawSummary = document.querySelector("#diag-daw-compat");
+  dawSummary.textContent = `${getDawProfileName()} selected. ${dawSourceSelect.value === "sequoia-windows" ? "Sequoia requires Windows." : dawSourceSelect.value === "protools-mac" ? "Pro Tools macOS uses an IAC MIDI route." : dawSourceSelect.value === "protools-windows" ? "Pro Tools Windows requires a virtual MIDI loopback." : "REAPER can use a virtual MIDI loopback; its marker project export uses seconds."} Profile selection only changes guidance; the browser listens to the chosen MIDI input.`;
+}
+
+document.querySelector("#diagnostics-copy").addEventListener("click", copyDiagnostics);
+document.querySelector("#diagnostics-clear").addEventListener("click", () => {
+  diagnosticEvents.length = 0;
+  renderDiagnosticLog();
+  showToast("Diagnostic log cleared");
+});
+
+// Clear the current take list and return the clock to zero.
+function resetSession() {
+  cancelStopHold();
+  isRecording = Boolean(activeDawInput && dawTransportPlaying);
+  hasStarted = Boolean(activeDawInput && latestDawPosition !== null);
+  elapsedBeforeRun = 0;
+  runStartedAt = 0;
+  nextTakeNumber = 1;
+  falseTakeCount = 0;
+  concertPieceNumber = 0;
+  concertMovementNumber = 0;
+  nextMarkerId = 1;
+  markerLogs.recording = [];
+  markerLogs.concert = [];
+  renderActiveMarkerLog();
+  updateDisplay();
+}
+
+function getMarkersChronologically(markers) {
+  return [...markers].sort((a, b) => a.elapsedMs - b.elapsedMs || a.id - b.id);
+}
+
+function recalculateRecordingMarkers() {
+  let takeNumber = 1;
+  let currentFalseTakeCount = 0;
+
+  for (const marker of getMarkersChronologically(markerLogs.recording)) {
+    if (marker.type === "Take") {
+      marker.reference = `${takeNumber}${currentFalseTakeCount ? lettersForFalseTake(currentFalseTakeCount) : ""}`;
+      takeNumber += 1;
+      currentFalseTakeCount = 0;
+    } else if (marker.type === "False take") {
+      currentFalseTakeCount += 1;
+      marker.reference = `${takeNumber}${lettersForFalseTake(currentFalseTakeCount)}`;
+    } else if (marker.type === "Noise") {
+      marker.reference = `${takeNumber}${currentFalseTakeCount ? lettersForFalseTake(currentFalseTakeCount) : ""}`;
+    }
+  }
+
+  nextTakeNumber = takeNumber;
+  falseTakeCount = currentFalseTakeCount;
+}
+
+function recalculateConcertMarkers() {
+  let pieceNumber = 0;
+  let movementNumber = 0;
+
+  for (const marker of getMarkersChronologically(markerLogs.concert)) {
+    if (marker.type === "New piece") {
+      pieceNumber += 1;
+      movementNumber = 0;
+      marker.reference = String(pieceNumber);
+    } else if (marker.type === "Movement") {
+      if (pieceNumber === 0) pieceNumber = 1;
+      movementNumber += 1;
+      marker.reference = `${pieceNumber} · ${toRomanNumeral(movementNumber)}`;
+    } else {
+      marker.reference = pieceNumber === 0
+        ? "—"
+        : movementNumber
+          ? `${pieceNumber} · ${toRomanNumeral(movementNumber)}`
+          : String(pieceNumber);
+    }
+  }
+
+  concertPieceNumber = pieceNumber;
+  concertMovementNumber = movementNumber;
+}
+
+function deleteMarker(markerId) {
+  const activeMarkers = markerLogs[sessionMode];
+  const markerIndex = activeMarkers.findIndex((marker) => marker.id === markerId);
+  if (markerIndex === -1) return;
+
+  activeMarkers.splice(markerIndex, 1);
+  if (sessionMode === "concert") recalculateConcertMarkers();
+  else recalculateRecordingMarkers();
+
+  renderActiveMarkerLog();
+  updateDisplay();
+  showToast("Marker deleted");
+}
+
+function getMarkersInTimeOrder() {
+  return getMarkersChronologically(markerLogs[sessionMode]);
+}
+
+function getExportDate() {
+  const now = new Date();
+  return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
+}
+
+function getExportStem() {
+  const modeName = sessionMode === "concert" ? "live-concert" : "recording-session";
+  return `${getExportDate()}-${modeName}`;
+}
+
+function csvCell(value) {
+  return `"${String(value ?? "").replaceAll('"', '""')}"`;
+}
+
+// Use mode-specific columns and preserve millisecond timecode in each row.
+function buildMarkerCsv() {
+  const recordingHeaders = [
+    "Timecode", "Marker type", "Take number",
+    "Take marker", "False take marker"
+  ];
+  const concertHeaders = [
+    "Timecode", "Marker type", "Piece number"
+  ];
+  const headers = sessionMode === "concert" ? concertHeaders : recordingHeaders;
+  const rows = [headers];
+
+  for (const marker of getMarkersInTimeOrder()) {
+    const timecode = marker.timecode || formatCsvTimecode(marker.elapsedMs);
+    if (sessionMode === "recording") {
+      rows.push([
+        timecode,
+        formatMarkerType(marker.type),
+        marker.reference,
+        marker.type === "Take" ? `Take ${marker.reference}` : "",
+        marker.type === "False take" ? `False Take ${marker.reference}` : ""
+      ]);
+      continue;
+    }
+
+    const referenceMatch = /^(\d+)(?:\s*·\s*(.+))?$/.exec(marker.reference);
+    const pieceNumber = referenceMatch?.[1] || "";
+    const movement = referenceMatch?.[2] || "";
+    const pieceLabel = movement ? `${pieceNumber}.${movement}` : pieceNumber;
+    rows.push([
+      timecode,
+      formatMarkerType(marker.type),
+      pieceLabel
+    ]);
+  }
+
+  return new Blob(["\uFEFF", rows.map((row) => row.map(csvCell).join(",")).join("\r\n")], {
+    type: "text/csv;charset=utf-8"
+  });
+}
+
+function formatMidiMarkerName(marker) {
+  if (sessionMode === "recording") {
+    if (marker.type === "Take") return `Take ${marker.reference}`;
+    if (marker.type === "False take") return `False Take ${marker.reference}`;
+    return `Noise ${marker.reference}`;
+  }
+
+  if (marker.type === "New piece") return `New Piece ${marker.reference}`;
+  if (marker.type === "Movement") return `Movement ${marker.reference.replace(" · ", "-")}`;
+  if (marker.type === "Intermission") return `Intermission ${marker.reference.replace(" · ", "-")}`;
+  return `Noise ${marker.reference.replace(" · ", "-")}`;
+}
+
+// Standard MIDI file variable-length quantity for event delta times and text sizes.
+function midiVariableLength(value) {
+  const bytes = [value % 128];
+  value = Math.floor(value / 128);
+  while (value > 0) {
+    bytes.unshift((value % 128) | 0x80);
+    value = Math.floor(value / 128);
+  }
+  return bytes;
+}
+
+function midiUint32(value) {
+  return [
+    Math.floor(value / 0x1000000) & 0xff,
+    Math.floor(value / 0x10000) & 0xff,
+    Math.floor(value / 0x100) & 0xff,
+    value & 0xff
+  ];
+}
+
+function midiUint16(value) {
+  return [(value >> 8) & 0xff, value & 0xff];
+}
+
+function getExportTimeline(rate) {
+  return getMarkersInTimeOrder().map((marker) => {
+    const markerRate = rateById(marker.frameRateId) || rateFromCode(marker.frameRateCode) || rate;
+    const seconds = Number.isFinite(marker.timelineFrame)
+      ? marker.timelineFrame / markerRate.fps
+      : marker.elapsedMs / 1000;
+    return { marker, seconds: Math.max(0, seconds) };
+  }).sort((a, b) => a.seconds - b.seconds);
+}
+
+function getExportFrameRate() {
+  const savedMarker = markerLogs[sessionMode].find((marker) => marker.frameRateId || marker.frameRateCode != null);
+  const savedMarkerRate = rateById(savedMarker?.frameRateId) || rateFromCode(savedMarker?.frameRateCode);
+  return selectedFrameRate() || savedMarkerRate || { fps: 25, code: 1, nominal: 25, dropFrame: false };
+}
+
+function midiTrackChunk(trackBytes) {
+  return [0x4d, 0x54, 0x72, 0x6b, ...midiUint32(trackBytes.length), ...trackBytes];
+}
+
+function midiTextMetaEvent(type, text) {
+  const encodedText = new TextEncoder().encode(text);
+  return [0x00, 0xff, type, ...midiVariableLength(encodedText.length), ...encodedText];
+}
+
+function buildSmpteMidi() {
+  const rate = getExportFrameRate();
+  const smpteCode = rate.code === 0 ? 0xe8 : rate.code === 1 ? 0xe7 : rate.code === 2 ? 0xe3 : 0xe2;
+  const midiFramesPerSecond = rate.code === 0 ? 24 : rate.code === 1 ? 25 : rate.code === 2 ? 30000 / 1001 : 30;
+  const markerTrack = midiTextMetaEvent(0x03, "Take Tracker Markers");
+  let previousTick = 0;
+
+  for (const { marker, seconds } of getExportTimeline(rate)) {
+    // Convert through elapsed seconds so seeks and non-integer frame rates
+    // remain aligned to the standard SMPTE division used by the MIDI file.
+    const tick = Math.max(previousTick, Math.round(seconds * midiFramesPerSecond * 40));
+    const delta = tick - previousTick;
+    const markerText = new TextEncoder().encode(formatMidiMarkerName(marker));
+    markerTrack.push(
+      ...midiVariableLength(delta),
+      0xff, 0x06,
+      ...midiVariableLength(markerText.length),
+      ...markerText
+    );
+    previousTick = tick;
+  }
+
+  markerTrack.push(0x00, 0xff, 0x2f, 0x00);
+  const conductorTrack = [
+    ...midiTextMetaEvent(0x03, "Take Tracker Conductor"),
+    0x00, 0xff, 0x2f, 0x00
+  ];
+  const header = [
+    0x4d, 0x54, 0x68, 0x64, ...midiUint32(6),
+    ...midiUint16(1), ...midiUint16(2),
+    smpteCode, 40
+  ];
+  return new Blob([new Uint8Array([
+    ...header,
+    ...midiTrackChunk(markerTrack),
+    ...midiTrackChunk(conductorTrack)
+  ])], { type: "audio/midi" });
+}
+
+function riffText(value) {
+  return Array.from(new TextEncoder().encode(value));
+}
+
+function riffUint32(value) {
+  return [value & 0xff, (value >>> 8) & 0xff, (value >>> 16) & 0xff, (value >>> 24) & 0xff];
+}
+
+function riffChunk(name, payload) {
+  return [...riffText(name), ...riffUint32(payload.length), ...payload, ...(payload.length % 2 ? [0] : [])];
+}
+
+// Sequoia stores audio markers inside WAV files. This makes a marked copy of
+// the selected recording, preserving its audio and other RIFF chunks.
+async function buildSequoiaAudioMarkerWav(sourceFile) {
+  if (!sourceFile) throw new Error("Choose the recording WAV to mark first.");
+  const headerBytes = new Uint8Array(await sourceFile.slice(0, 12).arrayBuffer());
+  const readAscii = (bytes, start, length) => String.fromCharCode(...bytes.slice(start, start + length));
+  if (headerBytes.length < 12 || readAscii(headerBytes, 0, 4) !== "RIFF" || readAscii(headerBytes, 8, 4) !== "WAVE") {
+    throw new Error("Choose a standard RIFF/WAVE file. RF64 and Wave64 files are not supported yet.");
+  }
+
+  const headerView = new DataView(headerBytes.buffer, headerBytes.byteOffset, headerBytes.byteLength);
+  const riffEnd = 8 + headerView.getUint32(4, true);
+  if (riffEnd > sourceFile.size || riffEnd < 12) throw new Error("The selected WAV file has an invalid RIFF size.");
+
+  const preservedChunks = [];
+  let preservedLength = 0;
+  let audioFormat = 0;
+  let sampleRate = 0;
+  let blockAlign = 0;
+  let dataBytes = 0;
+  let dataChunkCount = 0;
+  let offset = 12;
+
+  while (offset + 8 <= riffEnd) {
+    const chunkHeader = new Uint8Array(await sourceFile.slice(offset, offset + 8).arrayBuffer());
+    const chunkName = readAscii(chunkHeader, 0, 4);
+    const chunkSize = new DataView(chunkHeader.buffer, chunkHeader.byteOffset, 8).getUint32(4, true);
+    const payloadStart = offset + 8;
+    const chunkEnd = payloadStart + chunkSize;
+    const paddedEnd = chunkEnd + (chunkSize % 2);
+    if (paddedEnd > riffEnd) throw new Error("The selected WAV file contains an incomplete chunk.");
+
+    if (chunkName === "fmt ") {
+      const formatBytes = new Uint8Array(await sourceFile.slice(payloadStart, payloadStart + Math.min(chunkSize, 16)).arrayBuffer());
+      if (formatBytes.length < 16) throw new Error("The selected WAV has an incomplete format chunk.");
+      const formatView = new DataView(formatBytes.buffer, formatBytes.byteOffset, formatBytes.byteLength);
+      audioFormat = formatView.getUint16(0, true);
+      sampleRate = formatView.getUint32(4, true);
+      blockAlign = formatView.getUint16(12, true);
+      if (audioFormat === 0xfffe && chunkSize >= 40) {
+        const subFormat = new Uint8Array(await sourceFile.slice(payloadStart + 24, payloadStart + 28).arrayBuffer());
+        audioFormat = new DataView(subFormat.buffer, subFormat.byteOffset, subFormat.byteLength).getUint32(0, true);
+      }
+    }
+    if (chunkName === "data") {
+      dataBytes += chunkSize;
+      dataChunkCount += 1;
+    }
+
+    let isOldMarkerChunk = chunkName === "cue ";
+    if (chunkName === "LIST" && chunkSize >= 4) {
+      const listType = new Uint8Array(await sourceFile.slice(payloadStart, payloadStart + 4).arrayBuffer());
+      isOldMarkerChunk = readAscii(listType, 0, 4) === "adtl";
+    }
+    if (!isOldMarkerChunk) {
+      preservedChunks.push(sourceFile.slice(offset, paddedEnd));
+      preservedLength += paddedEnd - offset;
+    }
+    offset = paddedEnd;
+  }
+
+  if (offset !== riffEnd || !sampleRate || !blockAlign || dataChunkCount !== 1 || ![1, 3].includes(audioFormat)) {
+    throw new Error("Choose an uncompressed PCM or floating-point WAV with one audio data chunk.");
+  }
+
+  const rate = getExportFrameRate();
+  const startText = (sequoiaWavStartTimecodeInput.value || "00:00:00:00").trim();
+  const startMatch = /^(\d{2,}):(\d{2}):(\d{2})[:;](\d{2})$/.exec(startText);
+  if (!startMatch) throw new Error("Enter the WAV start timecode as HH:MM:SS:FF (use a semicolon for drop-frame).");
+  const [, hoursText, minutesText, secondsText, framesText] = startMatch;
+  const hours = Number(hoursText);
+  const minutes = Number(minutesText);
+  const seconds = Number(secondsText);
+  const frames = Number(framesText);
+  const isDropFrameLabel = startText.includes(";");
+  if (minutes > 59 || seconds > 59 || frames >= rate.nominal || isDropFrameLabel !== rate.dropFrame) {
+    throw new Error("The WAV start timecode must use valid frame numbers and match the selected frame rate.");
+  }
+  if (rate.dropFrame && minutes % 10 !== 0 && seconds === 0 && frames < 2) {
+    throw new Error("That frame number is skipped in drop-frame timecode. Enter the next valid frame.");
+  }
+  const sourceStartFrames = timecodeToFrameIndex(hours, minutes, seconds, frames, rate);
+  const sourceStartSeconds = sourceStartFrames / rate.fps;
+  const totalSamples = Math.floor(dataBytes / blockAlign);
+  const samples = getMarkersInTimeOrder().map((marker) => {
+    const markerRate = rateById(marker.frameRateId) || rateFromCode(marker.frameRateCode) || rate;
+    const markerSeconds = Number.isFinite(marker.timelineFrame)
+      ? marker.timelineFrame / markerRate.fps
+      : marker.elapsedMs / 1000;
+    const sampleOffset = Math.round((markerSeconds - sourceStartSeconds) * sampleRate);
+    if (sampleOffset < 0 || sampleOffset >= totalSamples) {
+      throw new Error("A marker falls outside the selected WAV. Choose the matching full-session recording and enter its start timecode.");
+    }
+    return { marker, sampleOffset };
+  }).sort((a, b) => a.sampleOffset - b.sampleOffset);
+
+  const cuePayload = [...riffUint32(samples.length)];
+  const labelChunks = [];
+  samples.forEach(({ marker, sampleOffset }, index) => {
+    const cueId = index + 1;
+    cuePayload.push(...riffUint32(cueId), ...riffUint32(sampleOffset), ...riffText("data"), ...riffUint32(0), ...riffUint32(0), ...riffUint32(sampleOffset));
+    labelChunks.push(...riffChunk("labl", [...riffUint32(cueId), ...riffText(formatMidiMarkerName(marker)), 0]));
+  });
+
+  const cueChunk = riffChunk("cue ", cuePayload);
+  const labelListChunk = riffChunk("LIST", [...riffText("adtl"), ...labelChunks]);
+  const riffSize = 4 + preservedLength + cueChunk.length + labelListChunk.length;
+  if (riffSize > 0xffffffff) throw new Error("The marked WAV would exceed the standard RIFF/WAVE size limit.");
+  const outputHeader = [...riffText("RIFF"), ...riffUint32(riffSize), ...riffText("WAVE")];
+  return new File([new Uint8Array(outputHeader), ...preservedChunks, new Uint8Array(cueChunk), new Uint8Array(labelListChunk)], "marked-recording.wav", { type: "audio/wav" });
+}
+
+function escapeReaperText(value) {
+  return String(value).replaceAll("\\", "\\\\").replaceAll('"', '\\"').replace(/[\r\n]+/g, " ");
+}
+
+function getReaperTimeMode(rate) {
+  const frameRateSettings = {
+    "23.976": [0, 24, 2],
+    "24": [1, 24, 0],
+    "25": [2, 25, 0],
+    "29.97df": [3, 30, 1],
+    "29.97ndf": [4, 30, 2],
+    "30": [5, 30, 0]
+  };
+  const [preset, nominal, rateFlag] = frameRateSettings[rate.id] || [2, 25, 0];
+  return `  TIMEMODE 5 ${preset} 0 ${nominal} ${rateFlag} -1 0 0`;
+}
+
+function buildReaperMarkerProject() {
+  const rate = getExportFrameRate();
+  const markerLines = getExportTimeline(rate).map(({ marker, seconds }, index) =>
+    `  MARKER ${index + 1} ${seconds.toFixed(9)} "${escapeReaperText(formatMidiMarkerName(marker))}" 0`
+  );
+  const projectLines = [
+    '<REAPER_PROJECT 0.1 "7.0" 0 0',
+    "  RIPPLE 0",
+    "  GROUPOVERRIDE 0 0 0",
+    "  AUTOXFADE 1",
+    "  TEMPO 120 4 4",
+    getReaperTimeMode(rate),
+    "  PLAYRATE 1 0 0.25 4",
+    ...markerLines,
+    ">"
+  ];
+  return new Blob([projectLines.join("\r\n")], { type: "text/plain;charset=utf-8" });
+}
+
+async function makeExportFile(kind) {
+  const stem = getExportStem();
+  if (kind === "csv") return new File([buildMarkerCsv()], `${stem}.csv`, { type: "text/csv;charset=utf-8" });
+  if (kind === "reaper") return new File([buildReaperMarkerProject()], `${stem}.rpp`, { type: "text/plain;charset=utf-8" });
+  if (kind === "sequoia-audio") {
+    const sourceFile = sequoiaWavFileInput.files?.[0];
+    const markedWav = await buildSequoiaAudioMarkerWav(sourceFile);
+    return new File([markedWav], `${stem}-sequoia-audio-markers.wav`, { type: "audio/wav" });
+  }
+  return new File([buildSmpteMidi()], `${stem}.mid`, { type: "audio/midi" });
+}
+
+function downloadExportFile(file) {
+  const url = URL.createObjectURL(file);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = file.name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // Leave the object URL alive long enough for slower mobile download handlers.
+  window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+// iPads may identify themselves as Mac computers, so include touch-enabled iPads.
+function isMobileDevice() {
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+
+// Desktop saves directly; mobile uses the device share sheet when file sharing exists.
+async function shareExport(kind) {
+  if (kind === "sequoia-audio" && !sequoiaWavFileInput.files?.[0]) {
+    showToast("Choose the recording WAV to add Sequoia audio markers.");
+    sequoiaWavFileInput.click();
+    return;
+  }
+  let file;
+  try {
+    file = await makeExportFile(kind);
+  } catch (error) {
+    logDiagnosticEvent("Export", `${kind} export creation failed (${error.name || "Error"}).`);
+    showToast(error.message || "Could not create the export file.");
+    return;
+  }
+  logDiagnosticEvent("Export", `${kind} export file created successfully.`);
+  if (!isMobileDevice()) {
+    downloadExportFile(file);
+    showToast("File downloaded");
+    return;
+  }
+
+  const shareData = { title: file.name, files: [file] };
+  try {
+    const canShareFile = navigator.share &&
+      (!navigator.canShare || navigator.canShare({ files: [file] }));
+    if (canShareFile) {
+      await navigator.share(shareData);
+      return;
+    }
+  } catch (error) {
+    if (error.name === "AbortError") return;
+    logDiagnosticEvent("Export", `System share failed (${error.name || "Error"}); download fallback offered.`);
+    showToast("Sharing is unavailable here; downloading the file instead.");
+  }
+  downloadExportFile(file);
+}
+
+function closeSharePanel() {
+  sharePanel.hidden = true;
+  shareToggleButton.setAttribute("aria-expanded", "false");
+}
+
+// Open the browser's permission prompt from the user's Map MIDI action.
+async function connectMidi(requireSysex = false) {
+  midiAccessAttempted = true;
+  midiAccessDenied = false;
+  logDiagnosticEvent("MIDI Access", requireSysex ? "DAW MIDI access requested, including MMC/SysEx." : "Controller MIDI access requested.");
+  if (requireSysex) {
+    dawMidiAccessAttempted = true;
+    updateSysexStatusIndicator();
+  }
+  if (!window.isSecureContext) {
+    (requireSysex ? dawSyncStatus : midiStatus).textContent = "MIDI requires a secure HTTPS page.";
+    if (requireSysex) {
+      sysexStatusIndicator.dataset.state = "blocked";
+      sysexStatusLabel.textContent = "Secure page required · use HTTPS";
+    }
+    logDiagnosticEvent("Compatibility", "MIDI access unavailable because this page is not a secure context.");
+    updateDiagnostics();
+    return;
+  }
+  if (!navigator.requestMIDIAccess) {
+    (requireSysex ? dawSyncStatus : midiStatus).textContent = "Web MIDI is unavailable in this browser. Use the on-screen controls or keyboard shortcuts.";
+    if (requireSysex) {
+      sysexStatusIndicator.dataset.state = "blocked";
+      sysexStatusLabel.textContent = "Web MIDI unavailable in this browser";
+    }
+    logDiagnosticEvent("Compatibility", "Web MIDI API is unavailable in this browser.");
+    updateDiagnostics();
+    return;
+  }
+  if (requireSysex && !midiAccess?.sysexEnabled) {
+    try {
+      midiAccess = await navigator.requestMIDIAccess({ sysex: true });
+      midiAccess.addEventListener("statechange", refreshMidiInputs);
+      refreshMidiInputs();
+      logDiagnosticEvent("MIDI Access", "MIDI permission granted with SysEx access.");
+      updateDiagnostics();
+      return;
+    } catch (error) {
+      try {
+        // MTC is ordinary MIDI data. Keep position sync available even when
+        // the browser declines SysEx access, which is required for MMC.
+        midiAccess = await navigator.requestMIDIAccess({ sysex: false });
+        midiAccess.addEventListener("statechange", refreshMidiInputs);
+        refreshMidiInputs();
+        dawSyncStatus.textContent = `MIDI access granted without SysEx (${error.message}). Select the DAW input for MTC position; MMC Play/Stop is unavailable, so playback is inferred from advancing timecode.`;
+        updateSysexStatusIndicator();
+        logDiagnosticEvent("MIDI Access", "MIDI permission granted without SysEx; MTC may work but MMC transport is unavailable.");
+        return;
+      } catch (fallbackError) {
+        midiAccessDenied = true;
+        dawSyncStatus.textContent = `MIDI access was not granted: ${fallbackError.message}`;
+        sysexStatusIndicator.dataset.state = "blocked";
+        sysexStatusLabel.textContent = "MIDI permission denied · allow MIDI access";
+        logDiagnosticEvent("MIDI Access", "Browser did not grant MIDI permission.");
+        updateDiagnostics();
+        return;
+      }
+    }
+  }
+  if (midiAccess) {
+    refreshMidiInputs();
+    if (requireSysex) updateSysexStatusIndicator();
+    updateDiagnostics();
+    return;
+  }
+
+  try {
+    // Controller mapping only needs standard messages. DAW sync requests
+    // System Exclusive access as well so it can read MMC transport commands.
+    midiAccess = await navigator.requestMIDIAccess({ sysex: false });
+    midiAccess.addEventListener("statechange", refreshMidiInputs);
+    refreshMidiInputs();
+    if (requireSysex) updateSysexStatusIndicator();
+    logDiagnosticEvent("MIDI Access", "MIDI permission granted.");
+    updateDiagnostics();
+  } catch (error) {
+    midiAccessDenied = true;
+    (requireSysex ? dawSyncStatus : midiStatus).textContent = `MIDI access was not granted: ${error.message}`;
+    if (requireSysex) {
+      sysexStatusIndicator.dataset.state = "blocked";
+      sysexStatusLabel.textContent = "MIDI permission denied · allow MIDI access";
+    }
+    logDiagnosticEvent("MIDI Access", `MIDI permission request failed (${error.name || "Error"}).`);
+    updateDiagnostics();
+  }
+}
+
+// Fill the device menu and keep the current selection when possible.
+function refreshMidiInputs() {
+  const previousId = midiInputSelect.value;
+  const previousSequoiaId = dawMidiInputSelect.value;
+  const inputs = [...midiAccess.inputs.values()];
+  if (previousSequoiaId && !inputs.some((input) => input.id === previousSequoiaId)) {
+    dawInputDisconnected = true;
+  }
+  midiInputSelect.replaceChildren(new Option("Select a MIDI input", ""));
+  dawMidiInputSelect.replaceChildren(new Option("Select DAW MIDI input", ""));
+
+  for (const input of inputs) {
+    const name = [input.manufacturer, input.name].filter(Boolean).join(" ");
+    midiInputSelect.add(new Option(name || "MIDI input", input.id));
+    dawMidiInputSelect.add(new Option(name || "MIDI input", input.id));
+  }
+
+  if (inputs.some((input) => input.id === previousId)) {
+    midiInputSelect.value = previousId;
+  } else if (inputs.length === 1) {
+    midiInputSelect.value = inputs[0].id;
+  }
+  if (inputs.some((input) => input.id === previousSequoiaId)) {
+    dawMidiInputSelect.value = previousSequoiaId;
+  }
+
+  rebindMidiMappingsToAvailableInputs(inputs);
+  connectSelectedMidiInput();
+  connectSelectedDawInput();
+  if (inputs.length === 0) midiStatus.textContent = "No MIDI inputs found. Connect a controller and try again.";
+}
+
+// Listen to one selected controller at a time.
+function connectSelectedMidiInput() {
+  const previousInput = activeMidiInput;
+  if (stopHoldSource === "midi") cancelStopHold();
+  activeMidiStopKeys.clear();
+  activeMidiInput = midiAccess?.inputs.get(midiInputSelect.value) || null;
+  heldMidiButtons.clear();
+  bindMidiInputs();
+  if (activeMidiInput) {
+    midiStatus.textContent = `Listening to ${activeMidiInput.name || "MIDI input"}. Choose Learn, then press a controller button.`;
+    if (activeMidiInput !== previousInput) logDiagnosticEvent("Controller MIDI", "A controller MIDI input was selected. Device identity is omitted.");
+  } else if (midiAccess?.inputs.size) {
+    midiStatus.textContent = "Choose the MIDI input connected to your controller.";
+  }
+}
+
+function connectSelectedDawInput() {
+  const previousInput = activeDawInput;
+  const selectedInput = midiAccess?.inputs.get(dawMidiInputSelect.value) || null;
+  if (selectedInput && selectedInput === previousInput) {
+    dawInputDisconnected = false;
+    bindMidiInputs();
+    updateSysexStatusIndicator();
+    return;
+  }
+  if (selectedInput && !previousInput) {
+    dawInputDisconnected = false;
+    elapsedBeforeRun = getElapsedTime();
+    isRecording = false;
+    dawTransportPlaying = false;
+  }
+  if (previousInput && previousInput.id !== dawMidiInputSelect.value) {
+    elapsedBeforeRun = getDawPosition().milliseconds;
+    isRecording = false;
+    dawTransportPlaying = false;
+  }
+  activeDawInput = selectedInput;
+  latestDawPosition = null;
+  lastDawSignalAt = 0;
+  lastMtcMovementAt = 0;
+  hasReceivedMmcTransport = false;
+  hasLoggedFirstTimecode = false;
+  diagnosticLastLogged.delete("input-state");
+  lastRawDawFrame = null;
+  dawDayOffset = 0;
+  dawPlaybackDirection = 1;
+  detectedMtcRate = null;
+  mtcNibbles.fill(null);
+  mtcReceivedMask = 0;
+  lastMtcPiece = null;
+  dawMarkerOffsetFrames = Number(dawFrameOffset.value) || 0;
+  if (activeDawInput) {
+    logDiagnosticEvent("DAW Input", "A DAW MIDI input was selected. Device identity is omitted.");
+    dawTransportState.textContent = "Waiting for DAW";
+    dawSyncStatus.textContent = `Listening to ${activeDawInput.name || "MIDI input"} for MTC and MMC.`;
+  } else {
+    dawTransportState.textContent = "Not connected";
+    dawSyncStatus.textContent = "Enable MIDI access, then select the DAW’s virtual MIDI input.";
+    dawFrameRate.textContent = "—";
+    logDiagnosticEvent("DAW Input", "DAW MIDI input selection cleared.");
+  }
+  updateSyncConnectionIndicator();
+  updateSysexStatusIndicator();
+  bindMidiInputs();
+  updateDisplay();
+  updateDiagnostics();
+}
+
+function handleDawInputSelectionChange() {
+  dawInputDisconnected = false;
+  connectSelectedDawInput();
+}
+
+function bindMidiInputs() {
+  for (const input of midiBoundInputs) input.onmidimessage = null;
+  midiBoundInputs.clear();
+  for (const input of [activeMidiInput, activeDawInput]) {
+    if (!input || midiBoundInputs.has(input)) continue;
+    input.onmidimessage = (event) => {
+      if (event.target === activeMidiInput) handleMidiMessage(event);
+      if (event.target === activeDawInput) handleSequoiaMidiMessage(event);
+    };
+    midiBoundInputs.add(input);
+  }
+}
+
+function handleSequoiaMidiMessage(event) {
+  const data = event.data;
+  if (data[0] === 0xf1 && data.length >= 2) {
+    lastDawSignalAt = performance.now();
+    updateSyncConnectionIndicator();
+    handleMtcQuarterFrame(data);
+  } else if (data[0] === 0xf0) {
+    lastDawSignalAt = performance.now();
+    updateSyncConnectionIndicator();
+    handleMmc(data);
+  }
+}
+
+function showMidiMappings() {
+  document.querySelectorAll("[data-midi-assignment]").forEach((label) => {
+    const mapping = midiMappings[label.dataset.midiAssignment];
+    if (!mapping) {
+      label.textContent = "Not mapped";
+      return;
+    }
+    const control = mapping.kind === "cc" ? `CC ${mapping.number}` : `Note ${mapping.number}`;
+    label.textContent = `${control} · Ch ${mapping.channel + 1}`;
+  });
+}
+
+function getMidiDeviceName(input) {
+  return [input?.manufacturer, input?.name].filter(Boolean).join(" ");
+}
+
+function rebindMidiMappingsToAvailableInputs(inputs) {
+  let changed = false;
+  for (const mapping of Object.values(midiMappings)) {
+    if (!mapping?.deviceName || inputs.some((input) => input.id === mapping.inputId)) continue;
+    const matchingInput = inputs.find((input) => getMidiDeviceName(input) === mapping.deviceName);
+    if (matchingInput) {
+      mapping.inputId = matchingInput.id;
+      changed = true;
+    }
+  }
+  if (changed) saveMidiMappings();
+}
+
+function exportMidiPreset() {
+  const exportedMappings = Object.fromEntries(
+    Object.entries(midiMappings).map(([action, mapping]) => {
+      const deviceName = getMidiDeviceName(midiAccess?.inputs.get(mapping.inputId));
+      return [action, { ...mapping, deviceName }];
+    })
+  );
+  const preset = {
+    format: "take-tracker-midi-preset",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    mappings: exportedMappings
+  };
+  const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const file = new File(
+    [JSON.stringify(preset, null, 2)],
+    `take-tracker-midi-preset-${timestamp}.json`,
+    { type: "application/json;charset=utf-8" }
+  );
+  downloadExportFile(file);
+  midiStatus.textContent = `Exported ${Object.keys(exportedMappings).length} MIDI mapping(s).`;
+}
+
+function validateMidiPreset(preset) {
+  if (!preset || typeof preset !== "object" || Array.isArray(preset)) {
+    throw new Error("The file must contain a JSON preset object.");
+  }
+  if (preset.format !== "take-tracker-midi-preset" || preset.version !== 1) {
+    throw new Error("This file is not a supported Take Tracker MIDI preset.");
+  }
+  if (!preset.mappings || typeof preset.mappings !== "object" || Array.isArray(preset.mappings)) {
+    throw new Error("The preset is missing its mappings object.");
+  }
+
+  const knownActions = new Set(Object.keys(midiActionNames));
+  const presetEntries = Object.entries(preset.mappings);
+  const importedMappings = {};
+  const availableInputs = midiAccess ? [...midiAccess.inputs.values()] : [];
+
+  for (const [action, mapping] of presetEntries) {
+    if (!knownActions.has(action)) continue;
+    if (!mapping || typeof mapping !== "object" || Array.isArray(mapping)) {
+      throw new Error(`The ${midiActionNames[action]} mapping is invalid.`);
+    }
+    if (mapping.kind !== "note" && mapping.kind !== "cc") {
+      throw new Error(`The ${midiActionNames[action]} mapping has an invalid control type.`);
+    }
+    if (!Number.isInteger(mapping.channel) || mapping.channel < 0 || mapping.channel > 15) {
+      throw new Error(`The ${midiActionNames[action]} mapping has an invalid channel.`);
+    }
+    if (!Number.isInteger(mapping.number) || mapping.number < 0 || mapping.number > 127) {
+      throw new Error(`The ${midiActionNames[action]} mapping has an invalid note or CC number.`);
+    }
+    if (typeof mapping.inputId !== "string" || !mapping.inputId) {
+      throw new Error(`The ${midiActionNames[action]} mapping is missing its device.`);
+    }
+
+    const deviceName = typeof mapping.deviceName === "string" ? mapping.deviceName : "";
+    const matchingInput = activeMidiInput ||
+      availableInputs.find((input) => deviceName && getMidiDeviceName(input) === deviceName);
+    importedMappings[action] = {
+      inputId: matchingInput?.id || mapping.inputId,
+      kind: mapping.kind,
+      channel: mapping.channel,
+      number: mapping.number,
+      deviceName
+    };
+  }
+
+  if (presetEntries.length > 0 && Object.keys(importedMappings).length === 0) {
+    throw new Error("The preset contains no supported MIDI actions.");
+  }
+  return importedMappings;
+}
+
+async function importMidiPresetFile(file) {
+  if (!file) return;
+  try {
+    const preset = JSON.parse(await file.text());
+    const importedMappings = validateMidiPreset(preset);
+    cancelMidiLearning();
+    midiMappings = importedMappings;
+    const saved = saveMidiMappings();
+    showMidiMappings();
+    const count = Object.keys(midiMappings).length;
+    midiStatus.textContent = `Imported ${count} MIDI mapping(s).${saved ? "" : " Active until this page closes; browser storage is unavailable."}`;
+  } catch (error) {
+    midiStatus.textContent = `Could not import preset: ${error.message}`;
+  } finally {
+    midiPresetFileInput.value = "";
+  }
+}
+
+function cancelMidiLearning() {
+  learningMidiAction = null;
+  document.querySelectorAll("[data-midi-learn]").forEach((button) => {
+    button.textContent = "Learn";
+    button.classList.remove("is-learning");
+  });
+}
+
+// MIDI status bytes identify note and controller messages; data1 is the
+// note/controller number and data2 is the press/value (0–127).
+function handleMidiMessage(event) {
+  const [status, number, value = 0] = event.data;
+  const command = status & 0xf0;
+  const channel = status & 0x0f;
+  const kind = command === 0xb0
+    ? "cc"
+    : command === 0x80 || command === 0x90
+      ? "note"
+      : null;
+
+  if (!kind) return;
+
+  const isPress = kind === "cc"
+    ? value > 0
+    : command === 0x90 && value > 0;
+  const isRelease = kind === "cc"
+    ? value === 0
+    : command === 0x80 || (command === 0x90 && value === 0);
+  const pressKey = `${event.target.id}:${kind}:${channel}:${number}`;
+
+  if (isRelease) {
+    heldMidiButtons.delete(pressKey);
+    if (activeMidiStopKeys.delete(pressKey) && activeMidiStopKeys.size === 0) {
+      finishStopHold("midi");
+    }
+    return;
+  }
+  if (!isPress) return;
+
+  // Learn the first pressed note or CC from the currently selected device.
+  if (learningMidiAction) {
+    midiMappings[learningMidiAction] = {
+      inputId: event.target.id,
+      deviceName: getMidiDeviceName(event.target),
+      kind,
+      channel,
+      number
+    };
+    // Do not fire the action from the same press used to learn it.
+    heldMidiButtons.add(pressKey);
+    const saved = saveMidiMappings();
+    midiStatus.textContent = `${midiActionNames[learningMidiAction]} mapped to ${kind === "cc" ? "CC" : "Note"} ${number}, channel ${channel + 1}.${saved ? "" : " It will not be remembered after this page closes."}`;
+    learningMidiAction = null;
+    document.querySelectorAll("[data-midi-learn]").forEach((button) => {
+      button.textContent = "Learn";
+      button.classList.remove("is-learning");
+    });
+    showMidiMappings();
+    return;
+  }
+
+  if (heldMidiButtons.has(pressKey)) return;
+  const matchedAction = Object.entries(midiMappings).find(([action, mapping]) =>
+    isMidiActionAvailable(action) &&
+    mapping.inputId === event.target.id &&
+    mapping.kind === kind &&
+    mapping.channel === channel &&
+    mapping.number === number
+  )?.[0];
+
+  if (matchedAction && midiActions[matchedAction]) {
+    heldMidiButtons.add(pressKey);
+    midiActions[matchedAction]();
+  } else if (matchedAction === "stop") {
+    heldMidiButtons.add(pressKey);
+    activeMidiStopKeys.add(pressKey);
+    beginStopHold("midi");
+  }
+}
+
+document.querySelector("#midi-connect").addEventListener("click", () => connectMidi(false));
+midiInputSelect.addEventListener("change", connectSelectedMidiInput);
+document.querySelector("#daw-midi-connect").addEventListener("click", () => connectMidi(true));
+dawMidiInputSelect.addEventListener("change", handleDawInputSelectionChange);
+dawSourceSelect.addEventListener("change", updateDawProfileUi);
+dawFrameRateOverride.addEventListener("change", () => {
+  if (latestDawPosition !== null) {
+    updateDisplay();
+    renderActiveMarkerLog();
+  }
+});
+dawFrameOffset.addEventListener("input", () => {
+  dawMarkerOffsetFrames = Math.max(-100, Math.min(100, Math.trunc(Number(dawFrameOffset.value) || 0)));
+  if (latestDawPosition !== null) updateDisplay();
+});
+document.querySelector("#midi-preset-export").addEventListener("click", exportMidiPreset);
+document.querySelector("#midi-preset-import").addEventListener("click", () => midiPresetFileInput.click());
+midiPresetFileInput.addEventListener("change", () => importMidiPresetFile(midiPresetFileInput.files[0]));
+
+document.querySelectorAll("[data-midi-learn]").forEach((button) => {
+  button.addEventListener("click", () => {
+    if (!activeMidiInput) {
+      midiStatus.textContent = "Connect MIDI and select an input before learning a control.";
+      return;
+    }
+    learningMidiAction = button.dataset.midiLearn;
+    document.querySelectorAll("[data-midi-learn]").forEach((learnButton) => {
+      learnButton.textContent = "Learn";
+      learnButton.classList.remove("is-learning");
+    });
+    button.textContent = "Press control…";
+    button.classList.add("is-learning");
+    midiStatus.textContent = `Press the controller button for ${midiActionNames[learningMidiAction]}.`;
+  });
+});
+
+toolsMenuButton.addEventListener("click", () => {
+  const open = toolsMenu.hidden;
+  toolsMenu.hidden = !open;
+  toolsMenuButton.setAttribute("aria-expanded", String(open));
+});
+
+midiMapButton.addEventListener("click", () => {
+  const isOpen = !midiMapPanel.hidden;
+  midiMapPanel.hidden = isOpen;
+  midiMapButton.setAttribute("aria-expanded", String(!isOpen));
+  if (!isOpen) {
+    dawSyncPanel.hidden = true;
+    dawSyncButton.setAttribute("aria-expanded", "false");
+  }
+  if (isOpen) cancelMidiLearning();
+});
+
+dawSyncButton.addEventListener("click", () => {
+  const isOpen = !dawSyncPanel.hidden;
+  dawSyncPanel.hidden = isOpen;
+  dawSyncButton.setAttribute("aria-expanded", String(!isOpen));
+  midiMapPanel.hidden = true;
+  midiMapButton.setAttribute("aria-expanded", "false");
+  cancelMidiLearning();
+});
+
+document.querySelector("#daw-sync-close").addEventListener("click", () => {
+  dawSyncPanel.hidden = true;
+  dawSyncButton.setAttribute("aria-expanded", "false");
+});
+
+document.querySelector("#midi-map-close").addEventListener("click", () => {
+  midiMapPanel.hidden = true;
+  midiMapButton.setAttribute("aria-expanded", "false");
+  cancelMidiLearning();
+});
+
+document.querySelector("#midi-clear-mappings").addEventListener("click", () => {
+  midiMappings = {};
+  try {
+    localStorage.removeItem("takeManagerMidiMappings");
+  } catch {
+    // The in-memory mappings are still cleared if browser storage is blocked.
+  }
+  showMidiMappings();
+  midiStatus.textContent = "All MIDI mappings cleared.";
+});
+
+shareToggleButton.addEventListener("click", () => {
+  sharePanel.hidden = !sharePanel.hidden;
+  shareToggleButton.setAttribute("aria-expanded", String(!sharePanel.hidden));
+  shareModeNote.textContent = `${sessionMode === "concert" ? "Live Concert" : "Recording Session"} markers`;
+});
+document.querySelector("#share-close").addEventListener("click", closeSharePanel);
+document.querySelector("#share-csv-button").addEventListener("click", () => shareExport("csv"));
+document.querySelector("#share-midi-button").addEventListener("click", () => shareExport("midi"));
+document.querySelector("#share-sequoia-button").addEventListener("click", () => shareExport("sequoia-audio"));
+document.querySelector("#share-reaper-button").addEventListener("click", () => shareExport("reaper"));
+sequoiaWavFileInput.addEventListener("change", () => {
+  const file = sequoiaWavFileInput.files?.[0];
+  if (file) showToast(`Selected ${file.name}. Tap Share to export marked copy.`);
+});
+
+modeToggleButton.addEventListener("click", toggleSessionMode);
+document.querySelector("#record-button").addEventListener("click", toggleRecording);
+stopButton.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0) return;
+  if (stopButton.setPointerCapture) {
+    try {
+      stopButton.setPointerCapture(event.pointerId);
+    } catch {
+      // The hold still works when pointer capture is unavailable.
+    }
+  }
+  beginStopHold("pointer");
+});
+stopButton.addEventListener("pointerup", () => finishStopHold("pointer"));
+stopButton.addEventListener("pointercancel", () => finishStopHold("pointer"));
+stopButton.addEventListener("lostpointercapture", () => finishStopHold("pointer"));
+stopButton.addEventListener("keydown", (event) => {
+  if ((event.key === " " || event.key === "Enter") && !event.repeat) {
+    event.preventDefault();
+    beginStopHold("button-keyboard");
+  }
+});
+stopButton.addEventListener("keyup", (event) => {
+  if (event.key === " " || event.key === "Enter") finishStopHold("button-keyboard");
+});
+stopButton.addEventListener("blur", () => {
+  if (stopHoldSource === "button-keyboard") cancelStopHold();
+});
+window.addEventListener("blur", handleWindowBlur);
+document.querySelector("#take-button").addEventListener("click", markTake);
+document.querySelector("#false-button").addEventListener("click", markFalseTake);
+document.querySelector("#piece-button").addEventListener("click", markNewPiece);
+document.querySelector("#movement-button").addEventListener("click", markMovement);
+document.querySelector("#intermission-button").addEventListener("click", markIntermission);
+document.querySelector("#noise-button").addEventListener("click", markNoise);
+logToggle.addEventListener("click", toggleHistory);
+
+document.querySelector("#reset-button").addEventListener("click", () => {
+  if (window.confirm("Reset this session and remove all markers?")) resetSession();
+});
+
+betaPanelCloseButton.addEventListener("click", closeBetaPanel);
+betaPanelFooterCloseButton.addEventListener("click", closeBetaPanel);
+betaPanel.addEventListener("click", (event) => {
+  if (event.target === betaPanel) closeBetaPanel();
+});
+
+developerLogoTrigger.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0) return;
+  if (developerLogoTrigger.setPointerCapture) {
+    try {
+      developerLogoTrigger.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture is optional; release and cancel events still handle a normal hold.
+    }
+  }
+  startDeveloperLogoHold(`pointer-${event.pointerId}`);
+});
+developerLogoTrigger.addEventListener("pointerup", (event) => finishDeveloperLogoHold(`pointer-${event.pointerId}`));
+developerLogoTrigger.addEventListener("pointercancel", (event) => finishDeveloperLogoHold(`pointer-${event.pointerId}`));
+developerLogoTrigger.addEventListener("lostpointercapture", (event) => finishDeveloperLogoHold(`pointer-${event.pointerId}`));
+developerLogoTrigger.addEventListener("keydown", (event) => {
+  if ((event.key === " " || event.key === "Enter") && !event.repeat) {
+    event.preventDefault();
+    startDeveloperLogoHold("keyboard");
+  }
+});
+developerLogoTrigger.addEventListener("keyup", (event) => {
+  if (event.key === " " || event.key === "Enter") finishDeveloperLogoHold("keyboard");
+});
+developerLogoTrigger.addEventListener("blur", () => {
+  if (developerLogoHoldSource === "keyboard") cancelDeveloperLogoHold();
+});
+
+// Keyboard shortcuts mirror the labels on the controls. Ignore typing contexts
+// so shortcuts do not interfere if you later add a notes field to this page.
+document.addEventListener("keydown", (event) => {
+  const typing = event.target.matches("input, textarea, select, [contenteditable='true']");
+  const key = event.key.toLowerCase();
+  const hasModifier = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
+
+  // Hidden developer overview: hold D and B together for three seconds.
+  // Typing fields and modified shortcuts are deliberately excluded.
+  if (betaPanel.open) return;
+  if ((key === "d" || key === "b") && !typing && !hasModifier) {
+    betaChordKeys.add(key);
+    if (betaChordKeys.has("d") && betaChordKeys.has("b") && !betaChordActive) {
+      betaChordActive = true;
+      event.preventDefault();
+      betaChordHoldTimer = window.setTimeout(() => {
+        betaChordHoldTimer = null;
+        if (betaChordActive && betaChordKeys.has("d") && betaChordKeys.has("b") && !betaPanel.open) {
+          betaPanel.showModal();
+        }
+      }, 3000);
+    }
+    return;
+  }
+  if (betaChordActive) {
+    event.preventDefault();
+    return;
+  }
+  if (typing || event.repeat || hasModifier) return;
+
+  if (key === "r") {
+    event.preventDefault();
+    toggleRecording();
+  } else if (key === "s") {
+    event.preventDefault();
+    beginStopHold("keyboard");
+  } else if (key === "t" && sessionMode === "recording") {
+    event.preventDefault();
+    markTake();
+    showToast("Take marker added");
+  } else if (key === "f" && sessionMode === "recording") {
+    event.preventDefault();
+    markFalseTake();
+    showToast("False Take marker added");
+  } else if (key === "p" && sessionMode === "concert") {
+    event.preventDefault();
+    markNewPiece();
+    showToast("New Piece marker added");
+  } else if (key === "m" && sessionMode === "concert") {
+    event.preventDefault();
+    markMovement();
+    showToast("Movement marker added");
+  } else if (key === "i" && sessionMode === "concert") {
+    event.preventDefault();
+    markIntermission();
+    showToast("Intermission marker added");
+  } else if (key === "n") {
+    event.preventDefault();
+    markNoise();
+    showToast("Noise marker added");
+  }
+});
+
+document.addEventListener("keyup", (event) => {
+  const key = event.key.toLowerCase();
+  if (key === "d" || key === "b") {
+    releaseBetaChordKey(key);
+    return;
+  }
+  if (!betaPanel.open && key === "s") finishStopHold("keyboard");
+});
+
+// Refresh the local clock and interpolate between DAW timecode updates.
+window.setInterval(() => {
+  if (activeDawInput && (activeDawInput.state === "disconnected" || (lastDawSignalAt && performance.now() - lastDawSignalAt > 2000))) {
+    updateSyncConnectionIndicator();
+  }
+  if (activeDawInput && dawTransportPlaying) {
+    const signalStalled = lastMtcMovementAt
+      ? performance.now() - lastMtcMovementAt > 750
+      : lastDawSignalAt && performance.now() - lastDawSignalAt > 1500;
+    if (signalStalled) {
+      setDawTransport(false);
+      lastDawSignalAt = performance.now() - 2500;
+      updateSyncConnectionIndicator();
+      dawTransportState.textContent = "MTC stopped · tracker paused";
+      dawSyncStatus.textContent = "MTC stopped advancing, so the tracker paused. Check the route and enable Send MMC for explicit transport state.";
+    } else {
+      updateDawSyncDisplay();
+      updateDisplay();
+    }
+  } else if (isRecording) {
+    updateDisplay();
+  }
+}, 50);
+
+window.setInterval(() => {
+  if (betaPanel.open) updateDiagnostics();
+}, 500);
+
+updateDisplay();
+updateDawProfileUi();
+showMidiMappings();
+renderDiagnosticLog();
+updateDiagnostics();
+logDiagnosticEvent("Diagnostics", "Developer diagnostics initialized. No marker or device identity data is collected.");
