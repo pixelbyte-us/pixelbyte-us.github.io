@@ -2288,6 +2288,11 @@ document.querySelectorAll("[data-midi-learn]").forEach((button) => {
   });
 });
 
+function closeToolsMenu() {
+  toolsMenu.hidden = true;
+  toolsMenuButton.setAttribute("aria-expanded", "false");
+}
+
 toolsMenuButton.addEventListener("click", () => {
   const open = toolsMenu.hidden;
   toolsMenu.hidden = !open;
@@ -2295,6 +2300,7 @@ toolsMenuButton.addEventListener("click", () => {
 });
 
 midiMapButton.addEventListener("click", () => {
+  closeToolsMenu();
   const isOpen = !midiMapPanel.hidden;
   midiMapPanel.hidden = isOpen;
   midiMapButton.setAttribute("aria-expanded", String(!isOpen));
@@ -2306,6 +2312,7 @@ midiMapButton.addEventListener("click", () => {
 });
 
 dawSyncButton.addEventListener("click", () => {
+  closeToolsMenu();
   const isOpen = !dawSyncPanel.hidden;
   dawSyncPanel.hidden = isOpen;
   dawSyncButton.setAttribute("aria-expanded", String(!isOpen));
@@ -2405,6 +2412,9 @@ document.querySelectorAll("[data-start-mode]").forEach((button) => {
     if (welcomeDontShowCheckbox.checked) {
       document.cookie = "takeTrackerWelcomeDismissed=1; Max-Age=31536000; Path=/; SameSite=Lax";
     }
+    // Keep the intro dismissed during this browser session when the user did
+    // not choose the permanent one-year dismissal option.
+    document.cookie = "takeTrackerWelcomeSeen=1; Path=/; SameSite=Lax";
     welcomeDialog.close();
   });
 });
@@ -2553,6 +2563,9 @@ showMidiMappings();
 renderDiagnosticLog();
 updateDiagnostics();
 logDiagnosticEvent("Diagnostics", "Developer diagnostics initialized. No marker or device identity data is collected.");
-if (!document.cookie.split("; ").some((entry) => entry.startsWith("takeTrackerWelcomeDismissed=1"))) {
+const welcomeCookies = document.cookie.split("; ");
+const hasDismissedWelcome = welcomeCookies.some((entry) => entry.startsWith("takeTrackerWelcomeDismissed=1"));
+const hasSeenWelcomeThisSession = welcomeCookies.some((entry) => entry.startsWith("takeTrackerWelcomeSeen=1"));
+if (!hasDismissedWelcome && !hasSeenWelcomeThisSession) {
   welcomeDialog.showModal();
 }

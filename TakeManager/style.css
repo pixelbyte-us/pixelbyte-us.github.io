@@ -3615,3 +3615,14 @@ html.light-theme .history-panel.is-recording {
   background-image:none
 }
 
+/* Size the timecode against its own card so long HH:MM:SS:FF values stay inside. */
+.timer-card { container-type:inline-size }
+.timecode {
+  width:100%;
+  max-width:100%;
+  overflow:hidden;
+  white-space:nowrap;
+  font-size:clamp(24px,12cqi,96px);
+  letter-spacing:clamp(.01em,.55cqi,.045em);
+}
+
