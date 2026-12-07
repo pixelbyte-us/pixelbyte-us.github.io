@@ -13,6 +13,7 @@ const historyPanel = document.querySelector("#history-panel");
 const markerList = document.querySelector("#marker-list");
 const emptyState = document.querySelector("#empty-state");
 const markerLogs = { recording: [], concert: [] };
+const manualTimecodeSegments = new Map();
 const statusText = document.querySelector("#status-text");
 const liveLabel = document.querySelector("#live-label");
 const historyState = document.querySelector("#history-state");
@@ -25,6 +26,7 @@ const takeSuffixDisplay = document.querySelector("#take-suffix");
 const logToggle = document.querySelector("#log-toggle");
 const logToggleLabel = document.querySelector("#log-toggle-label");
 const modeToggleButton = document.querySelector("#mode-toggle-button");
+const themeToggleButton = document.querySelector("#theme-toggle");
 const sessionModeLabel = document.querySelector("#session-mode-label");
 const sessionTitle = document.querySelector("#session-title");
 const takeCounter = document.querySelector("#take-counter");
@@ -58,6 +60,8 @@ const shareToggleButton = document.querySelector("#share-toggle-button");
 const shareModeNote = document.querySelector("#share-mode-note");
 const sequoiaWavFileInput = document.querySelector("#sequoia-audio-file");
 const sequoiaWavStartTimecodeInput = document.querySelector("#sequoia-audio-start-timecode");
+const welcomeDialog = document.querySelector("#welcome-dialog");
+const welcomeDontShowCheckbox = document.querySelector("#welcome-dont-show-again");
 const betaPanel = document.querySelector("#beta-panel");
 const betaPanelCloseButton = document.querySelector("#beta-panel-close");
 const betaPanelFooterCloseButton = document.querySelector("#beta-panel-close-footer");
@@ -104,9 +108,13 @@ let dawDayOffset = 0;
 let dawPlaybackDirection = 1;
 let dawMarkerOffsetFrames = 0;
 let hasReceivedMmcTransport = false;
+let dawNeedsRelock = false;
 let dawMidiAccessAttempted = false;
 let dawInputDisconnected = false;
 let hasLoggedFirstTimecode = false;
+let localSessionFrameRate = null;
+let currentManualSegmentId = null;
+let pendingManualSegmentId = null;
 let lastMtcMovementAt = 0;
 let lastSyncIndicatorState = null;
 const heldMidiButtons = new Set();
@@ -223,13 +231,73 @@ function formatMarkerType(type) {
   })[type] || type;
 }
 
-// Return the time since the first Record press, including any stopped gaps.
+// Return accumulated local run time; stopped intervals do not advance it.
 function getElapsedTime() {
   if (activeDawInput) {
     return latestDawPosition !== null ? getDawPosition().milliseconds : 0;
   }
   if (!isRecording) return elapsedBeforeRun;
   return elapsedBeforeRun + (performance.now() - runStartedAt);
+}
+
+// Free-run intermission segments reuse one session frame rate. If the operator
+// has not set an override, use the app's existing 25 fps export default.
+function getLocalSessionFrameRate() {
+  if (!localSessionFrameRate) localSessionFrameRate = selectedFrameRate() || FRAME_RATES["25"];
+  return localSessionFrameRate;
+}
+
+function getManualSegmentPosition(segment, elapsedMs = getElapsedTime()) {
+  if (!segment || segment.startFrame === null || segment.startElapsedMs === null) return null;
+  const segmentElapsed = Math.max(0, elapsedMs - segment.startElapsedMs);
+  const frameIndex = segment.startFrame + Math.floor(segmentElapsed * segment.rate.fps / 1000);
+  return {
+    milliseconds: frameIndex * 1000 / segment.rate.fps,
+    frameIndex,
+    timecode: frameIndexToTimecode(frameIndex, segment.rate),
+    rate: segment.rate
+  };
+}
+
+function getCurrentManualTimecodePosition() {
+  if (activeDawInput || currentManualSegmentId === null) return null;
+  return getManualSegmentPosition(manualTimecodeSegments.get(currentManualSegmentId));
+}
+
+function applyManualSegmentTimecode(segment) {
+  const allMarkers = [...markerLogs.concert, ...markerLogs.recording];
+  for (const marker of allMarkers) {
+    if (marker.timeSegmentId !== segment.markerId) continue;
+    if (segment.startFrame === null || segment.startElapsedMs === null) {
+      marker.elapsedMs = marker.sessionElapsedMs ?? marker.elapsedMs;
+      marker.timelineFrame = null;
+      marker.timecode = null;
+      marker.frameRate = null;
+      marker.frameRateCode = null;
+      marker.frameRateId = null;
+      marker.dropFrame = false;
+      marker.clockSource = "local";
+      marker.segmentElapsedMs = Math.max(0, (marker.sessionElapsedMs ?? 0) - (segment.startElapsedMs ?? 0));
+      continue;
+    }
+
+    const elapsedMs = marker.sessionElapsedMs ?? segment.startElapsedMs;
+    marker.segmentElapsedMs = Math.max(0, elapsedMs - segment.startElapsedMs);
+    const position = getManualSegmentPosition(segment, elapsedMs);
+    marker.elapsedMs = position.milliseconds;
+    marker.timelineFrame = position.frameIndex;
+    marker.timecode = position.timecode;
+    marker.frameRate = position.rate.label;
+    marker.frameRateCode = position.rate.code;
+    marker.frameRateId = position.rate.id;
+    marker.dropFrame = position.rate.dropFrame;
+    marker.clockSource = "manual";
+  }
+
+  recalculateConcertMarkers();
+  recalculateRecordingMarkers();
+  renderActiveMarkerLog();
+  updateDisplay();
 }
 
 // Display the session time as hours, minutes, and seconds.
@@ -263,6 +331,67 @@ function timecodeToFrameIndex(hours, minutes, seconds, frames, rate) {
   return nominalFrames - 2 * (totalMinutes - Math.floor(totalMinutes / 10));
 }
 
+function normalizeManualTimecode(value, rate) {
+  const trimmed = value.trim();
+  if (!trimmed) throw new Error("Enter a starting timecode.");
+  let fields;
+  if (/[:;]/.test(trimmed)) {
+    fields = trimmed.split(/[:;]/);
+    if (fields.length > 4 || fields.some((field) => !/^\d{0,2}$/.test(field))) {
+      throw new Error("Use up to four timecode fields, with no more than two digits each.");
+    }
+    fields = fields.map((field) => field.padStart(2, "0"));
+    while (fields.length < 4) fields.push("00");
+  } else {
+    if (!/^\d{0,8}$/.test(trimmed)) throw new Error("Enter up to eight digits for HHMMSSFF.");
+    const digits = trimmed.padStart(8, "0");
+    fields = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 6), digits.slice(6, 8)];
+  }
+
+  const separator = rate.dropFrame ? ";" : ":";
+  return `${fields[0]}:${fields[1]}:${fields[2]}${separator}${fields[3]}`;
+}
+
+function formatManualTimecodeWhileTyping(value, rate) {
+  const digits = value.replace(/\D/g, "").slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}:${digits.slice(2)}`;
+  if (digits.length <= 6) return `${digits.slice(0, 2)}:${digits.slice(2, 4)}:${digits.slice(4)}`;
+  const frameSeparator = rate.dropFrame ? ";" : ":";
+  return `${digits.slice(0, 2)}:${digits.slice(2, 4)}:${digits.slice(4, 6)}${frameSeparator}${digits.slice(6)}`;
+}
+
+function countTimecodeDigits(value) {
+  return value.replace(/\D/g, "").length;
+}
+
+function caretAfterTimecodeDigits(value, digitCount) {
+  if (digitCount <= 0) return 0;
+  let seen = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    if (/\d/.test(value[index])) seen += 1;
+    if (seen === digitCount) return index + 1;
+  }
+  return value.length;
+}
+
+function parseManualTimecode(value, rate) {
+  const normalized = normalizeManualTimecode(value, rate);
+  const match = /^(\d{2}):([0-5]\d):([0-5]\d)([:;])(\d{2})$/.exec(normalized);
+  if (!match) throw new Error("Enter timecode as HH:MM:SS:FF.");
+  const [, hoursText, minutesText, secondsText, , framesText] = match;
+  const hours = Number(hoursText);
+  const minutes = Number(minutesText);
+  const seconds = Number(secondsText);
+  const frames = Number(framesText);
+  if (hours > 23) throw new Error("Hours must be between 00 and 23.");
+  if (frames >= rate.nominal) throw new Error(`Frames must be between 00 and ${String(rate.nominal - 1).padStart(2, "0")} at this rate.`);
+  if (rate.dropFrame && minutes % 10 !== 0 && seconds === 0 && frames < 2) {
+    throw new Error("That frame number is skipped in 29.97 drop-frame timecode.");
+  }
+  return timecodeToFrameIndex(hours, minutes, seconds, frames, rate);
+}
+
 function frameIndexToTimecode(frameIndex, rate) {
   const nominal = rate.nominal || Math.round(rate.fps);
   let labelFrames = Math.max(0, Math.floor(frameIndex));
@@ -285,7 +414,7 @@ function frameIndexToTimecode(frameIndex, rate) {
 function getDawPosition() {
   const rate = selectedFrameRate();
   if (!rate || latestDawPosition === null) return { milliseconds: 0, frameIndex: 0, timecode: "00:00:00:00", rate };
-  const runningFrames = dawTransportPlaying
+  const runningFrames = dawTransportPlaying && !dawNeedsRelock
     ? dawPlaybackDirection * Math.floor(Math.max(0, performance.now() - latestDawPositionAt) * rate.fps / 1000)
     : 0;
   const frameIndex = Math.max(0, latestDawPosition + runningFrames + dawMarkerOffsetFrames);
@@ -391,6 +520,10 @@ function getDawProfileName() {
 
 function setDawTransport(playing) {
   const wasPlaying = dawTransportPlaying;
+  if (activeDawInput && playing && !wasPlaying) {
+    dawNeedsRelock = true;
+    lastMtcMovementAt = 0;
+  }
   if (playing && !dawTransportPlaying) dawPlaybackDirection = 1;
   dawTransportPlaying = playing;
   lastDawSignalAt = performance.now();
@@ -402,7 +535,8 @@ function setDawTransport(playing) {
   if (activeDawInput) {
     isRecording = playing;
     hasStarted = true;
-    dawTransportState.textContent = playing ? "Playing · tracker active" : "Stopped · tracker paused";
+    dawTransportState.textContent = playing ? dawNeedsRelock ? "Relocking to DAW timecode…" : "Playing · tracker active" : "Stopped · tracker paused";
+    if (playing && dawNeedsRelock) dawSyncStatus.textContent = "DAW Play received. Waiting for a fresh MTC position before stamping markers.";
     updateDisplay();
   }
 }
@@ -413,6 +547,7 @@ function acceptMtcTimecode(hours, minutes, seconds, frames, rateCode) {
   const rate = selectedFrameRate();
   if (!rate) return;
   const rawFrame = timecodeToFrameIndex(hours, minutes, seconds, frames, rate);
+  const completedRelock = dawNeedsRelock;
   const nominal = rate.nominal || Math.round(rate.fps);
   const framesPerDay = nominal * 24 * 60 * 60 - (rate.dropFrame ? 2 * (1440 - 144) : 0);
   if (lastRawDawFrame !== null) {
@@ -437,6 +572,7 @@ function acceptMtcTimecode(hours, minutes, seconds, frames, rateCode) {
   }
   lastRawDawFrame = rawFrame;
   latestDawPosition = rawFrame + dawDayOffset;
+  dawNeedsRelock = false;
   latestDawPositionAt = performance.now();
   lastDawSignalAt = latestDawPositionAt;
   if (!hasLoggedFirstTimecode) {
@@ -447,6 +583,10 @@ function acceptMtcTimecode(hours, minutes, seconds, frames, rateCode) {
     logDiagnosticEvent("Timecode", `Detected ${detectedMtcRate.label}.`);
   }
   dawSyncStatus.textContent = `Receiving ${getDawProfileName()} timecode at ${detectedMtcRate?.label || "unknown rate"}.`;
+  if (completedRelock && dawTransportPlaying) {
+    dawTransportState.textContent = "Playing · tracker active";
+    logDiagnosticEvent("Timecode", "DAW transport re-locked to fresh MTC after Play.");
+  }
   updateSyncConnectionIndicator();
   updateDawSyncDisplay();
   updateDisplay();
@@ -507,9 +647,11 @@ function formatCsvTimecode(milliseconds) {
 
 // Update the time readout and the recording indicators in both panels.
 function updateDisplay() {
-  timecode.textContent = latestDawPosition !== null && activeDawInput
-    ? getDawPosition().timecode
-    : formatTime(getElapsedTime());
+  const manualPosition = getCurrentManualTimecodePosition();
+  const activeTimecodePosition = activeDawInput && latestDawPosition !== null
+    ? getDawPosition()
+    : manualPosition;
+  timecode.textContent = activeTimecodePosition?.timecode || formatTime(getElapsedTime());
   takeNumberDisplay.textContent = sessionMode === "concert"
     ? concertPieceNumber ? String(concertPieceNumber) : "—"
     : String(nextTakeNumber);
@@ -518,6 +660,7 @@ function updateDisplay() {
     : falseTakeCount ? lettersForFalseTake(falseTakeCount) : "";
   document.body.classList.toggle("is-recording", isRecording);
   document.body.classList.toggle("daw-sync-active", Boolean(activeDawInput));
+  document.body.classList.toggle("manual-timecode-active", Boolean(manualPosition));
   timerCard.classList.toggle("is-recording", isRecording);
   historyPanel.classList.toggle("is-recording", isRecording);
   recordButton.setAttribute("aria-pressed", String(isRecording));
@@ -527,7 +670,7 @@ function updateDisplay() {
   historyState.textContent = isRecording ? "RECORDING" : hasStarted ? "SESSION PAUSED" : "WAITING FOR RECORD";
 }
 
-// R toggles recording. Starting again after Stop resumes the same timecode.
+// R toggles the local clock; a queued second-half segment starts on resume.
 function toggleRecording() {
   if (activeDawInput) {
     showToast(`Transport is controlled by ${getDawProfileName()} while sync is connected`);
@@ -537,10 +680,13 @@ function toggleRecording() {
     cancelStopHold();
     elapsedBeforeRun = getElapsedTime();
     isRecording = false;
+    renderActiveMarkerLog();
   } else {
+    startPendingManualSegment();
     hasStarted = true;
     runStartedAt = performance.now();
     isRecording = true;
+    renderActiveMarkerLog();
   }
   updateDisplay();
 }
@@ -550,7 +696,41 @@ function stopRecording() {
   if (!isRecording) return;
   elapsedBeforeRun = getElapsedTime();
   isRecording = false;
+  renderActiveMarkerLog();
   updateDisplay();
+}
+
+function removeManualTimecodeSegment(markerId) {
+  if (!manualTimecodeSegments.has(markerId)) return;
+  for (const marker of [...markerLogs.concert, ...markerLogs.recording]) {
+    if (marker.timeSegmentId !== markerId) continue;
+    marker.elapsedMs = marker.sessionElapsedMs ?? marker.elapsedMs;
+    marker.timelineFrame = null;
+    marker.timecode = null;
+    marker.frameRate = null;
+    marker.frameRateCode = null;
+    marker.frameRateId = null;
+    marker.dropFrame = false;
+    marker.clockSource = "local";
+    marker.timeSegmentId = null;
+    marker.segmentElapsedMs = null;
+  }
+  manualTimecodeSegments.delete(markerId);
+  if (pendingManualSegmentId === markerId) pendingManualSegmentId = null;
+  if (currentManualSegmentId === markerId) currentManualSegmentId = null;
+}
+
+function startPendingManualSegment() {
+  if (activeDawInput || pendingManualSegmentId === null) return;
+  const segment = manualTimecodeSegments.get(pendingManualSegmentId);
+  if (!segment) {
+    pendingManualSegmentId = null;
+    return;
+  }
+  if (segment.startElapsedMs === null) segment.startElapsedMs = elapsedBeforeRun;
+  currentManualSegmentId = segment.markerId;
+  pendingManualSegmentId = null;
+  if (segment.startFrame !== null) applyManualSegmentTimecode(segment);
 }
 
 function clearStopHold() {
@@ -677,20 +857,31 @@ function closeBetaPanel() {
 
 // Add a timestamped row. Markers are allowed before, during, or after recording.
 function addMarker(type, symbol, takeLabel = getCurrentMarkerLabel()) {
+  if (!canAddMarkerNow()) return false;
   const dawPosition = activeDawInput && latestDawPosition !== null ? getDawPosition() : null;
+  const localElapsedMs = activeDawInput ? null : getElapsedTime();
+  const activeSegment = !activeDawInput && currentManualSegmentId !== null
+    ? manualTimecodeSegments.get(currentManualSegmentId)
+    : null;
+  const manualPosition = activeSegment ? getManualSegmentPosition(activeSegment, localElapsedMs) : null;
+  const clockPosition = dawPosition || manualPosition;
   // Each mode owns a separate history, but both use the same timecode clock.
   const marker = {
     id: nextMarkerId++,
     type,
     symbol,
     reference: takeLabel,
-    elapsedMs: dawPosition?.milliseconds ?? getElapsedTime(),
-    timelineFrame: dawPosition?.frameIndex ?? null,
-    timecode: dawPosition?.timecode ?? null,
-    frameRate: dawPosition?.rate?.label ?? null,
-    frameRateCode: dawPosition?.rate?.code ?? null,
-    frameRateId: dawPosition?.rate?.id ?? null,
-    dropFrame: dawPosition?.rate?.dropFrame ?? false
+    clockSource: activeDawInput ? "daw" : manualPosition ? "manual" : "local",
+    timeSegmentId: activeSegment?.markerId ?? null,
+    sessionElapsedMs: localElapsedMs,
+    segmentElapsedMs: activeSegment?.startElapsedMs !== null && activeSegment ? Math.max(0, localElapsedMs - activeSegment.startElapsedMs) : null,
+    elapsedMs: clockPosition?.milliseconds ?? getElapsedTime(),
+    timelineFrame: clockPosition?.frameIndex ?? null,
+    timecode: clockPosition?.timecode ?? null,
+    frameRate: clockPosition?.rate?.label ?? null,
+    frameRateCode: clockPosition?.rate?.code ?? null,
+    frameRateId: clockPosition?.rate?.id ?? null,
+    dropFrame: clockPosition?.rate?.dropFrame ?? false
   };
   const activeMarkers = markerLogs[sessionMode];
   activeMarkers.unshift(marker);
@@ -698,6 +889,13 @@ function addMarker(type, symbol, takeLabel = getCurrentMarkerLabel()) {
   // Add only the new row during a session so frequent markers stay efficient.
   if (activeMarkers.length === 1) markerList.replaceChildren();
   markerList.prepend(createMarkerRow(marker));
+  return marker;
+}
+
+function canAddMarkerNow() {
+  if (!activeDawInput || !dawNeedsRelock) return true;
+  showToast("Waiting for fresh DAW timecode before adding a marker");
+  return false;
 }
 
 function createMarkerRow(marker) {
@@ -735,7 +933,108 @@ function createMarkerRow(marker) {
   );
   deleteButton.addEventListener("click", () => deleteMarker(marker.id));
   row.append(name, take, markerTime, deleteButton);
+
+  if (marker.type === "Intermission" && sessionMode === "concert" && !activeDawInput && hasStarted && !isRecording) {
+    const segment = manualTimecodeSegments.get(marker.id);
+    if (segment) row.append(createSecondHalfStartEditor(segment));
+  }
   return row;
+}
+
+function createSecondHalfStartEditor(segment) {
+  const editor = document.createElement("div");
+  editor.className = "second-half-start-editor";
+
+  const copy = document.createElement("div");
+  copy.className = "second-half-start-copy";
+  const title = document.createElement("strong");
+  title.textContent = "Second Half Start Timecode";
+  const detail = document.createElement("span");
+  detail.id = `second-half-start-hint-${segment.markerId}`;
+  detail.textContent = segment.startTimecode
+    ? `Offset applied at ${segment.startTimecode} · ${segment.rate.label} · short fields zero-pad`
+    : segment.startElapsedMs === null
+      ? `Enter HHMMSSFF · separators appear automatically · ${segment.rate.label}`
+      : `Enter HHMMSSFF · separators appear automatically · short fields zero-pad`;
+  copy.append(title, detail);
+
+  const input = document.createElement("input");
+  input.type = "text";
+  input.inputMode = "numeric";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.placeholder = "HHMMSSFF";
+  input.value = segment.startTimecode;
+  input.setAttribute("aria-label", `Second Half Start timecode at ${segment.rate.label}`);
+  input.setAttribute("aria-describedby", detail.id);
+  input.title = "Enter digits in HHMMSSFF order; separators appear automatically. Short fields are padded with leading zeroes.";
+  input.addEventListener("input", () => {
+    const cursor = input.selectionStart ?? input.value.length;
+    const digitsBeforeCursor = countTimecodeDigits(input.value.slice(0, cursor));
+    input.value = formatManualTimecodeWhileTyping(input.value, segment.rate);
+    const nextCursor = caretAfterTimecodeDigits(input.value, digitsBeforeCursor);
+    input.setSelectionRange(nextCursor, nextCursor);
+  });
+  input.addEventListener("blur", () => {
+    if (!input.value.trim()) return;
+    try {
+      input.value = normalizeManualTimecode(input.value, segment.rate);
+    } catch {
+      // Leave invalid text in place so the Apply action can explain the issue.
+    }
+  });
+
+  const error = document.createElement("span");
+  error.className = "second-half-start-error";
+  error.setAttribute("role", "status");
+  error.hidden = true;
+
+  const apply = document.createElement("button");
+  apply.type = "button";
+  apply.className = "second-half-start-apply";
+  apply.textContent = segment.startFrame === null ? "Set Start" : "Apply Offset";
+  apply.addEventListener("click", () => saveSecondHalfStartTimecode(segment.markerId, input, error));
+
+  const clear = document.createElement("button");
+  clear.type = "button";
+  clear.className = "second-half-start-clear";
+  clear.textContent = "Clear";
+  clear.hidden = segment.startFrame === null;
+  clear.addEventListener("click", () => clearSecondHalfStartTimecode(segment.markerId));
+
+  editor.append(copy, input, apply, clear, error);
+  return editor;
+}
+
+function saveSecondHalfStartTimecode(markerId, input, error) {
+  const segment = manualTimecodeSegments.get(markerId);
+  if (!segment) return;
+  try {
+    input.value = normalizeManualTimecode(input.value, segment.rate);
+    segment.startFrame = parseManualTimecode(input.value, segment.rate);
+    segment.startTimecode = frameIndexToTimecode(segment.startFrame, segment.rate);
+    error.hidden = true;
+    error.textContent = "";
+    if (segment.startElapsedMs !== null) applyManualSegmentTimecode(segment);
+    else renderActiveMarkerLog();
+    showToast(segment.startElapsedMs === null ? "Second-half timecode saved for the next Record start" : "Second-half marker offset updated");
+    logDiagnosticEvent("Clock Anchor", `Second-half start set to ${segment.startTimecode} (${segment.rate.label}).`);
+  } catch (validationError) {
+    error.textContent = validationError.message;
+    error.hidden = false;
+    input.focus();
+  }
+}
+
+function clearSecondHalfStartTimecode(markerId) {
+  const segment = manualTimecodeSegments.get(markerId);
+  if (!segment) return;
+  segment.startFrame = null;
+  segment.startTimecode = "";
+  if (segment.startElapsedMs !== null) applyManualSegmentTimecode(segment);
+  else renderActiveMarkerLog();
+  showToast("Second-half offset cleared; local elapsed time restored");
+  logDiagnosticEvent("Clock Anchor", "Second-half timecode offset cleared.");
 }
 
 function renderActiveMarkerLog() {
@@ -753,6 +1052,7 @@ function renderActiveMarkerLog() {
 
 // A successful take closes the current take number and moves the counter on.
 function markTake() {
+  if (!canAddMarkerNow()) return;
   addMarker("Take", "+", getCurrentTakeLabel());
   nextTakeNumber += 1;
   falseTakeCount = 0;
@@ -761,6 +1061,7 @@ function markTake() {
 
 // Each false take gets the next letter: 1a, 1b... then 1aa, 1ab...
 function markFalseTake() {
+  if (!canAddMarkerNow()) return;
   // False takes only advance the letter suffix; the whole take number stays put.
   falseTakeCount += 1;
   const label = getCurrentTakeLabel();
@@ -770,6 +1071,7 @@ function markFalseTake() {
 
 // Concert actions use a piece number and a Roman numeral movement label.
 function markNewPiece() {
+  if (!canAddMarkerNow()) return;
   concertPieceNumber += 1;
   concertMovementNumber = 0;
   addMarker("New piece", "♬", String(concertPieceNumber));
@@ -777,6 +1079,7 @@ function markNewPiece() {
 }
 
 function markMovement() {
+  if (!canAddMarkerNow()) return;
   if (concertPieceNumber === 0) concertPieceNumber = 1;
   concertMovementNumber += 1;
   addMarker("Movement", "↳", getConcertMarkerLabel());
@@ -784,10 +1087,23 @@ function markMovement() {
 }
 
 function markIntermission() {
-  addMarker("Intermission", "Ⅱ", getConcertMarkerLabel());
+  if (!canAddMarkerNow()) return;
+  const marker = addMarker("Intermission", "Ⅱ", getConcertMarkerLabel());
+  if (!marker || activeDawInput) return;
+  const rate = getLocalSessionFrameRate();
+  manualTimecodeSegments.set(marker.id, {
+    markerId: marker.id,
+    rate,
+    startElapsedMs: null,
+    startFrame: null,
+    startTimecode: ""
+  });
+  pendingManualSegmentId = marker.id;
+  renderActiveMarkerLog();
 }
 
 function markNoise() {
+  if (!canAddMarkerNow()) return;
   addMarker("Noise", "≈");
 }
 
@@ -820,6 +1136,50 @@ function toggleSessionMode() {
   }
   renderActiveMarkerLog();
   updateDisplay();
+}
+
+function getThemeCookie() {
+  const cookie = document.cookie.split("; ").find((entry) => entry.startsWith("takeTrackerTheme="));
+  const value = cookie?.slice("takeTrackerTheme=".length);
+  return value === "light" || value === "dark" ? value : null;
+}
+
+function writeThemeCookie(theme) {
+  const secure = window.location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `takeTrackerTheme=${theme}; Max-Age=31536000; Path=/; SameSite=Lax${secure}`;
+  return getThemeCookie() === theme;
+}
+
+function getLegacyThemePreference() {
+  try {
+    const legacyTheme = localStorage.getItem("takeTrackerTheme");
+    return legacyTheme === "light" || legacyTheme === "dark" ? legacyTheme : null;
+  } catch {
+    return null;
+  }
+}
+
+function setColorTheme(theme, persist = true) {
+  const isLight = theme === "light";
+  document.documentElement.classList.toggle("light-theme", isLight);
+  themeToggleButton.setAttribute("aria-pressed", String(isLight));
+  themeToggleButton.setAttribute("aria-label", `Switch to ${isLight ? "dark" : "light"} mode`);
+  themeToggleButton.querySelector(".theme-toggle-icon").textContent = isLight ? "☾" : "☼";
+  themeToggleButton.querySelector(".theme-toggle-label").textContent = isLight ? "Dark Mode" : "Light Mode";
+  document.querySelector('meta[name="theme-color"]').content = isLight ? "#e7efed" : "#080b10";
+  if (persist) {
+    const savedTheme = isLight ? "light" : "dark";
+    if (writeThemeCookie(savedTheme)) {
+      try { localStorage.removeItem("takeTrackerTheme"); } catch { /* The cookie remains authoritative. */ }
+    } else {
+      try {
+        localStorage.setItem("takeTrackerTheme", savedTheme);
+        showToast("Theme cookie is unavailable; using browser storage instead");
+      } catch {
+        showToast("Theme changed for this page, but this browser could not save it");
+      }
+    }
+  }
 }
 
 function isMidiActionAvailable(action) {
@@ -898,9 +1258,10 @@ function getDiagnosticSnapshot() {
   const dawState = activeDawInput
     ? activeDawInput.state === "disconnected" ? "Disconnected" : "Selected"
     : "Not selected";
-  const timecodeState = latestDawPosition === null ? "No complete MTC timecode received" : `${detectedMtcRate?.label || "Rate unknown"} · ${timecode.textContent}`;
+  const timecodeState = dawNeedsRelock ? "Waiting for fresh MTC after Play" : latestDawPosition === null ? "No complete MTC timecode received" : `${detectedMtcRate?.label || "Rate unknown"} · ${timecode.textContent}`;
   const sysexState = midiAccess?.sysexEnabled ? (hasReceivedMmcTransport ? "Allowed · MMC received" : "Allowed · waiting for MMC") : dawMidiAccessAttempted ? "Unavailable or denied" : "Not requested";
-  const clockState = activeDawInput ? latestDawPosition === null ? "DAW selected · waiting for timecode" : "DAW timecode" : "Local stopwatch";
+  const activeSegment = !activeDawInput && currentManualSegmentId !== null ? manualTimecodeSegments.get(currentManualSegmentId) : null;
+  const clockState = activeDawInput ? latestDawPosition === null ? "DAW selected · waiting for timecode" : "DAW timecode" : activeSegment?.startFrame != null ? `Manual timecode · ${activeSegment.rate.label}` : "Local stopwatch";
   return [
     "Take Tracker · Beta 1 · Diagnostics",
     `Browser: ${environment.browser}`,
@@ -911,10 +1272,10 @@ function getDiagnosticSnapshot() {
     `DAW profile: ${getDawProfileName()}`,
     `DAW input: ${dawState}`,
     `Timecode: ${timecodeState}`,
-    `Transport: ${activeDawInput ? dawTransportPlaying ? hasReceivedMmcTransport ? "playing (MMC)" : "playing (inferred from MTC)" : hasReceivedMmcTransport ? "stopped (MMC)" : "unknown / stopped" : "not connected"}`,
+    `Transport: ${activeDawInput ? dawNeedsRelock ? "playing (waiting for fresh MTC after MMC Play)" : dawTransportPlaying ? hasReceivedMmcTransport ? "playing (MMC)" : "playing (inferred from MTC)" : hasReceivedMmcTransport ? "stopped (MMC)" : "unknown / stopped" : "not connected"}`,
     `MMC / SysEx: ${sysexState}`,
     `Marker clock: ${clockState}`,
-    `Frame-rate setting: ${selectedFrameRate()?.label || "25 fps MIDI export fallback"}`,
+    `Frame-rate setting: ${activeSegment?.rate.label || localSessionFrameRate?.label || selectedFrameRate()?.label || "25 fps MIDI export fallback"}`,
     "Privacy: marker names, marker history, MIDI device names, and device identifiers are excluded.",
     "Recent technical events:",
     ...(diagnosticEvents.length ? diagnosticEvents.slice(0, 30).slice().reverse().map((event) => `${event.time} [${event.category}] ${event.message}`) : ["None"])
@@ -941,6 +1302,7 @@ async function copyDiagnostics() {
 }
 
 function updateDiagnostics() {
+  const activeSegment = !activeDawInput && currentManualSegmentId !== null ? manualTimecodeSegments.get(currentManualSegmentId) : null;
   const environment = getBrowserCompatibilitySummary();
   setDiagnostic("secure", environment.secure ? "ready" : "blocked", environment.secure ? "HTTPS or localhost" : "HTTPS required for MIDI");
   const midiState = !environment.midi || !environment.secure || midiAccessDenied ? "blocked" : midiAccess ? "connected" : "waiting";
@@ -953,20 +1315,20 @@ function updateDiagnostics() {
   setDiagnostic("daw", dawState, dawLabel);
 
   const timecodeAge = latestDawPositionAt ? performance.now() - latestDawPositionAt : Infinity;
-  const timecodeState = !activeDawInput ? "unknown" : latestDawPosition === null ? "waiting" : timecodeAge > 2000 ? "lost" : "connected";
+  const timecodeState = !activeDawInput ? "unknown" : latestDawPosition === null || dawNeedsRelock ? "waiting" : timecodeAge > 2000 ? "lost" : "connected";
   const rateLabel = detectedMtcRate?.label || "rate not detected";
   const timecodeAgeLabel = Number.isFinite(timecodeAge) ? `${(timecodeAge / 1000).toFixed(1)}s ago` : "—";
-  setDiagnostic("timecode", timecodeState, !activeDawInput ? "No DAW input" : latestDawPosition === null ? "Waiting for complete MTC" : timecodeState === "lost" ? `Stale · ${rateLabel} · ${timecodeAgeLabel}` : `${rateLabel} · ${timecode.textContent} · ${timecodeAgeLabel}`);
+  setDiagnostic("timecode", timecodeState, !activeDawInput ? "No DAW input" : dawNeedsRelock ? "Relocking after Play · waiting for fresh MTC" : latestDawPosition === null ? "Waiting for complete MTC" : timecodeState === "lost" ? `Stale · ${rateLabel} · ${timecodeAgeLabel}` : `${rateLabel} · ${timecode.textContent} · ${timecodeAgeLabel}`);
 
-  const transportLabel = !activeDawInput ? "No DAW input" : hasReceivedMmcTransport ? dawTransportPlaying ? "Playing · MMC" : "Stopped · MMC" : dawTransportPlaying ? "Playing · inferred from MTC" : latestDawPosition === null ? "Waiting for DAW timecode" : "Stopped · inferred from MTC";
+  const transportLabel = !activeDawInput ? "No DAW input" : dawNeedsRelock ? "Relocking · waiting for fresh MTC" : hasReceivedMmcTransport ? dawTransportPlaying ? "Playing · MMC" : "Stopped · MMC" : dawTransportPlaying ? "Playing · inferred from MTC" : latestDawPosition === null ? "Waiting for DAW timecode" : "Stopped · inferred from MTC";
   setDiagnostic("transport", !activeDawInput ? "unknown" : hasReceivedMmcTransport ? dawTransportPlaying ? "playing" : "connected" : "waiting", transportLabel);
 
   const sysexState = sysexStatusIndicator.dataset.state;
   const sysexLabel = sysexStatusLabel.textContent;
   setDiagnostic("sysex", sysexState === "connected" ? "connected" : sysexState === "blocked" || sysexState === "disconnected" ? "blocked" : sysexState === "warning" || sysexState === "waiting" ? "warning" : "unknown", sysexLabel);
 
-  setDiagnostic("clock", activeDawInput ? latestDawPosition === null ? "waiting" : "connected" : "ready", activeDawInput ? latestDawPosition === null ? "DAW selected · awaiting position" : `DAW timecode · ${rateLabel}` : `Local stopwatch · ${isRecording ? "running" : hasStarted ? "paused" : "ready"}`);
-  const exportRate = selectedFrameRate()?.label || "25 fps default";
+  setDiagnostic("clock", activeDawInput ? latestDawPosition === null || dawNeedsRelock ? "waiting" : "connected" : activeSegment?.startFrame != null ? "connected" : "ready", activeDawInput ? latestDawPosition === null ? "DAW selected · awaiting position" : dawNeedsRelock ? "DAW Play · awaiting fresh MTC" : `DAW timecode · ${rateLabel}` : activeSegment?.startFrame != null ? `Manual timecode · ${activeSegment.rate.label} · ${isRecording ? "running" : "paused"}` : `Local stopwatch · ${isRecording ? "running" : hasStarted ? "paused" : "ready"}`);
+  const exportRate = activeSegment?.rate.label || localSessionFrameRate?.label || selectedFrameRate()?.label || "25 fps default";
   setDiagnostic("export", "ready", `CSV / seconds ready · MIDI ${exportRate}`);
 
   const browserSummary = document.querySelector("#diag-browser-compat");
@@ -993,6 +1355,10 @@ function resetSession() {
   falseTakeCount = 0;
   concertPieceNumber = 0;
   concertMovementNumber = 0;
+  manualTimecodeSegments.clear();
+  localSessionFrameRate = null;
+  currentManualSegmentId = null;
+  pendingManualSegmentId = null;
   nextMarkerId = 1;
   markerLogs.recording = [];
   markerLogs.concert = [];
@@ -1056,6 +1422,7 @@ function deleteMarker(markerId) {
   const markerIndex = activeMarkers.findIndex((marker) => marker.id === markerId);
   if (markerIndex === -1) return;
 
+  removeManualTimecodeSegment(markerId);
   activeMarkers.splice(markerIndex, 1);
   if (sessionMode === "concert") recalculateConcertMarkers();
   else recalculateRecordingMarkers();
@@ -1096,7 +1463,9 @@ function buildMarkerCsv() {
   const rows = [headers];
 
   for (const marker of getMarkersInTimeOrder()) {
-    const timecode = marker.timecode || formatCsvTimecode(marker.elapsedMs);
+    const timecode = marker.clockSource === "manual"
+      ? formatCsvTimecode(marker.elapsedMs)
+      : marker.timecode || formatCsvTimecode(marker.elapsedMs);
     if (sessionMode === "recording") {
       rows.push([
         timecode,
@@ -1614,10 +1983,15 @@ function connectSelectedDawInput() {
     dawTransportPlaying = false;
   }
   activeDawInput = selectedInput;
+  if (activeDawInput) {
+    pendingManualSegmentId = null;
+    currentManualSegmentId = null;
+  }
   latestDawPosition = null;
   lastDawSignalAt = 0;
   lastMtcMovementAt = 0;
   hasReceivedMmcTransport = false;
+  dawNeedsRelock = false;
   hasLoggedFirstTimecode = false;
   diagnosticLastLogged.delete("input-state");
   lastRawDawFrame = null;
@@ -1978,6 +2352,9 @@ sequoiaWavFileInput.addEventListener("change", () => {
 });
 
 modeToggleButton.addEventListener("click", toggleSessionMode);
+themeToggleButton.addEventListener("click", () => {
+  setColorTheme(themeToggleButton.getAttribute("aria-pressed") === "true" ? "dark" : "light");
+});
 document.querySelector("#record-button").addEventListener("click", toggleRecording);
 stopButton.addEventListener("pointerdown", (event) => {
   if (event.button !== 0) return;
@@ -2020,6 +2397,17 @@ document.querySelector("#reset-button").addEventListener("click", () => {
 
 betaPanelCloseButton.addEventListener("click", closeBetaPanel);
 betaPanelFooterCloseButton.addEventListener("click", closeBetaPanel);
+document.querySelectorAll("[data-start-mode]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const requestedMode = button.dataset.startMode;
+    const shouldBeConcert = requestedMode === "concert";
+    if ((sessionMode === "concert") !== shouldBeConcert) toggleSessionMode();
+    if (welcomeDontShowCheckbox.checked) {
+      document.cookie = "takeTrackerWelcomeDismissed=1; Max-Age=31536000; Path=/; SameSite=Lax";
+    }
+    welcomeDialog.close();
+  });
+});
 betaPanel.addEventListener("click", (event) => {
   if (event.target === betaPanel) closeBetaPanel();
 });
@@ -2060,7 +2448,7 @@ document.addEventListener("keydown", (event) => {
 
   // Hidden developer overview: hold D and B together for three seconds.
   // Typing fields and modified shortcuts are deliberately excluded.
-  if (betaPanel.open) return;
+  if (betaPanel.open || welcomeDialog.open) return;
   if ((key === "d" || key === "b") && !typing && !hasModifier) {
     betaChordKeys.add(key);
     if (betaChordKeys.has("d") && betaChordKeys.has("b") && !betaChordActive) {
@@ -2129,9 +2517,11 @@ window.setInterval(() => {
     updateSyncConnectionIndicator();
   }
   if (activeDawInput && dawTransportPlaying) {
-    const signalStalled = lastMtcMovementAt
-      ? performance.now() - lastMtcMovementAt > 750
-      : lastDawSignalAt && performance.now() - lastDawSignalAt > 1500;
+    const signalStalled = hasReceivedMmcTransport
+      ? !lastDawSignalAt || performance.now() - lastDawSignalAt > 1500
+      : lastMtcMovementAt
+        ? performance.now() - lastMtcMovementAt > 750
+        : lastDawSignalAt && performance.now() - lastDawSignalAt > 1500;
     if (signalStalled) {
       setDawTransport(false);
       lastDawSignalAt = performance.now() - 2500;
@@ -2151,9 +2541,18 @@ window.setInterval(() => {
   if (betaPanel.open) updateDiagnostics();
 }, 500);
 
+const savedThemeCookie = getThemeCookie();
+const initialTheme = savedThemeCookie || getLegacyThemePreference() || "dark";
+setColorTheme(initialTheme, false);
+if (!savedThemeCookie && getLegacyThemePreference() && writeThemeCookie(initialTheme)) {
+  try { localStorage.removeItem("takeTrackerTheme"); } catch { /* The migrated cookie remains authoritative. */ }
+}
 updateDisplay();
 updateDawProfileUi();
 showMidiMappings();
 renderDiagnosticLog();
 updateDiagnostics();
 logDiagnosticEvent("Diagnostics", "Developer diagnostics initialized. No marker or device identity data is collected.");
+if (!document.cookie.split("; ").some((entry) => entry.startsWith("takeTrackerWelcomeDismissed=1"))) {
+  welcomeDialog.showModal();
+}

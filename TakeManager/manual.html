@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#080b10">
   <title>Take Tracker Manual</title>
-  <link rel="stylesheet" href="./style.css?v=25">
+  <script>try{const saved=document.cookie.split("; ").find(item=>item.startsWith("takeTrackerTheme="))?.split("=")[1]||localStorage.getItem("takeTrackerTheme");if(saved==="light"){document.documentElement.classList.add("light-theme");document.querySelector('meta[name="theme-color"]').content="#e7efed"}}catch{}</script>
+  <link rel="stylesheet" href="./style.css?v=38">
   <style>
     .manual-shell{width:min(900px,calc(100% - 36px));margin:0 auto;padding:28px 0 60px}
     .manual-top{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:8px 0 22px;border-bottom:1px solid #202b3a}
@@ -40,6 +41,8 @@
     <div class="manual-content">
       <section class="manual-section" id="quick-start">
         <h2>Quick Start</h2>
+        <p>On first load, the welcome window explains the product and lets you choose Live Concert or Recording Session as the starting mode. Select <strong>Don’t show this again on this device</strong> to save that choice in a one-year browser cookie. The normal mode switch remains available in the top bar.</p>
+        <p>The sun/moon control in the top bar switches between the default dark theme and a muted light theme. Your chosen appearance is saved in a one-year cookie on this device and also applies to the manual.</p>
         <ol>
           <li>Choose <strong>Live Concert</strong> or <strong>Recording Session</strong> in the top bar.</li>
           <li>Use the marker buttons as pieces, takes, movements, intermissions, false takes, or noise occur.</li>
@@ -53,6 +56,9 @@
         <h2>Tracker Modes</h2>
         <h3>Live Concert</h3>
         <p>Live Concert mode is selected when the page opens. The large counter shows the current piece and movement. <strong>New Piece</strong> increments the piece number and resets its movement. <strong>Movement</strong> adds the next Roman numeral to the current piece. If no piece exists yet, Movement starts Piece 1. <strong>Intermission</strong> and <strong>Noise</strong> add markers without advancing the piece or movement.</p>
+        <p>With DAW timecode sync active, the tracker follows the DAW and waits for fresh MTC after Play before accepting another marker. In free-run mode, pressing <strong>Intermission</strong> only adds its marker; it never opens a dialog or interrupts the live workflow. After you stop, an inline <strong>Second Half Start Timecode</strong> editor appears under that Intermission in Marker History. Enter the timecode where the second half begins and choose <strong>Set Start</strong>. When you resume Record, later markers use that timecode plus elapsed time from the restart. The editor remains available after the concert so you can revise the timecode; <strong>Apply Offset</strong> recalculates markers in that second-half segment while leaving first-half markers untouched. This helper is only shown for free-run Live Concert intermissions and is never included as an export marker.</p>
+        <p>The timecode field inserts separators as you type, so you can enter the digits in order without typing colons or a semicolon. It also accepts pasted <code>HHMMSSFF</code> digits or separated fields. For drop-frame timecode, the app supplies the semicolon before frames automatically. Short fields are left-padded with zeroes, and missing trailing fields are filled with <code>00</code>: for example, <code>1:2:3</code> becomes <code>01:02:03:00</code>. Values outside the selected rate’s valid range still need correction.</p>
+        <p>The second half uses the same frame rate as the session. It inherits the rate chosen in Tools → DAW Timecode Sync, or the existing 25 fps fallback when no override is selected. There is no separate second-half frame-rate control.</p>
         <h3>Recording Session</h3>
         <p>Switch modes to show Take and False Take controls. A Take marker advances the take number. False Take adds letters to the current take number (1a, 1b, and so on) without advancing the number. Noise adds a marker without advancing the take.</p>
         <p>Each mode has its own marker history and numbering. Switching modes changes which history is visible; it does not delete the other mode’s markers.</p>
@@ -69,7 +75,7 @@
             <tr><td>False Take</td><td>False Take button · <kbd>F</kbd></td><td>Recording Session mode only; adds a letter suffix.</td></tr>
             <tr><td>New Piece</td><td>New Piece button · <kbd>P</kbd></td><td>Live Concert mode only; advances piece numbering.</td></tr>
             <tr><td>Movement</td><td>Movement button · <kbd>M</kbd></td><td>Live Concert mode only; adds a Roman numeral movement.</td></tr>
-            <tr><td>Intermission</td><td>Intermission button · <kbd>I</kbd></td><td>Live Concert mode only; marker only.</td></tr>
+            <tr><td>Intermission</td><td>Intermission button · <kbd>I</kbd></td><td>Adds a Live Concert marker. In free-run mode, its stopped history row can edit the second-half start timecode.</td></tr>
             <tr><td>Noise</td><td>Noise button · <kbd>N</kbd></td><td>Adds a noise marker in either mode.</td></tr>
           </tbody>
         </table>
@@ -90,7 +96,7 @@
       <section class="manual-section" id="exports">
         <h2>Sharing And Exporting</h2>
         <p>Share exports markers from the currently selected mode. The CSV has one row per marker with its timecode, marker type, and mode-specific take or piece information. It uses timecode-style hours, minutes, seconds, and milliseconds for local sessions; markers captured from Sequoia retain the incoming hours, minutes, seconds, and frames (drop-frame uses a semicolon before frames).</p>
-        <p><strong>Without DAW sync:</strong> the app records elapsed time from its first Record press. The CSV writes this as <code>HH:MM:SS.mmm</code> (for example, <code>00:12:34.567</code>); it is elapsed time, not SMPTE frame timecode. Frame rate does not affect those CSV times. The REAPER project stores marker positions in seconds, and Sequoia audio markers use sample positions in the selected WAV. The SMPTE MIDI export needs a frame rate for its file time division; set the target project rate under Tools → DAW Timecode Sync if it differs from 25 fps. If no frame rate is available, MIDI export defaults to 25 fps.</p>
+        <p><strong>Without DAW transport sync:</strong> the app normally records elapsed time from its first Record press. CSV writes this as <code>HH:MM:SS.mmm</code> (for example, <code>00:12:34.567</code>). If you set a second-half start timecode under an Intermission marker, markers in that segment use the entered frame-based start plus elapsed time since Record resumed. You can change this after the concert; marker exports use the corrected marker times, but the helper itself is not exported. SMPTE MIDI, REAPER, and Sequoia exports use the stored corrected positions and rate. Without a manual second-half timecode, markers retain normal elapsed-session timing.</p>
         <p><strong>With DAW sync:</strong> marker rows retain the DAW’s SMPTE timecode and frame rate. SMPTE timecode uses <code>HH:MM:SS:FF</code> (frames), with a semicolon before frames for drop-frame. This is different from <code>HH:MM:SS.mmm</code>, where the three digits are decimal milliseconds.</p>
         <p>All formats use the same date-and-mode filename stem. Examples are <code>YYYY-MM-DD-live-concert.csv</code>, <code>YYYY-MM-DD-live-concert.mid</code>, <code>YYYY-MM-DD-live-concert-sequoia-audio-markers.wav</code>, and <code>YYYY-MM-DD-live-concert.rpp</code>; Recording Session substitutes <code>recording-session</code> for <code>live-concert</code>.</p>
         <h3>Standard MIDI Marker File</h3>

@@ -24,6 +24,11 @@ button {
   color:inherit;
   font:inherit
 }
+button,button * {
+  -webkit-user-select:none;
+  user-select:none;
+  -webkit-touch-callout:none
+}
 .app-shell {
   width:min(1160px,calc(100% - 56px));
   min-height:100vh;
@@ -340,12 +345,12 @@ h1 {
   color:#fff7cf;
   animation:stop-hold-glow .65s ease-in-out infinite alternate
 }
-.button-stop.is-stop-holding .stop-label {
-  display:inline
-}
-.button-stop.is-stop-holding .stop-hover-label,
+.button-stop.is-stop-holding .stop-label,
 .button-stop.is-stop-holding kbd {
   display:none
+}
+.button-stop.is-stop-holding .stop-hover-label {
+  display:inline
 }
 @keyframes stop-hold-glow {
   from {
@@ -362,7 +367,7 @@ h1 {
   .button-stop:hover .stop-hover-label {
     display:inline
   }
-  .button-stop.is-stop-holding:hover .stop-label {
+  .button-stop.is-stop-holding:hover .stop-hover-label {
     display:inline
   }
 }
@@ -491,7 +496,7 @@ h2 {
 }
 
 /* Optional DAW synchronization and setup tools live behind the topbar menu. */
-.daw-sync-active .timecode {
+.daw-sync-active .timecode,.manual-timecode-active .timecode {
   font-size:clamp(30px,6.5vw,72px);
   letter-spacing:0;
   white-space:nowrap
@@ -1748,6 +1753,33 @@ body.is-recording .session-label {
   outline:2px solid #8ac5ff;
   outline-offset:2px
 }
+.theme-toggle {
+  min-height:38px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  padding:0 10px;
+  border:1px solid #34475d;
+  border-radius:7px;
+  background:#101720;
+  color:#d5e2f1;
+  cursor:pointer;
+  font:inherit;
+  font-size:10px;
+  font-weight:700;
+  transition:background .16s,border-color .16s,box-shadow .16s
+}
+.theme-toggle:hover {
+  border-color:#53a6ff;
+  background:#152337;
+  box-shadow:0 0 16px #278ceb35
+}
+.theme-toggle:focus-visible {
+  outline:2px solid #8ac5ff;
+  outline-offset:2px
+}
+.theme-toggle-icon { font-size:16px;line-height:1 }
 .button[hidden],
 .midi-learn-row[hidden] {
   display:none !important
@@ -1877,6 +1909,52 @@ body.live-concert-mode .button-marker {
   font-size:10px;
   line-height:1.5
 }
+.second-half-start-editor {
+  grid-column:1 / -1;
+  display:grid;
+  grid-template-columns:minmax(160px,1fr) minmax(150px,220px) auto auto;
+  align-items:center;
+  gap:8px;
+  margin:0 0 4px 30px;
+  padding:10px;
+  border:1px solid #344d68;
+  border-radius:7px;
+  background:#0b1622
+}
+.second-half-start-copy { display:grid;gap:3px }
+.second-half-start-copy strong { color:#d6eaff;font-size:11px }
+.second-half-start-copy span { color:#859bb3;font-size:10px }
+.second-half-start-editor input {
+  min-width:0;width:100%;min-height:38px;padding:7px 9px;
+  border:1px solid #31445b;border-radius:5px;background:#080d14;color:#eff6ff;
+  font:13px "SFMono-Regular",Consolas,monospace;font-variant-numeric:tabular-nums
+}
+.second-half-start-editor button { min-height:38px;padding:6px 10px;border:1px solid #3c86c5;border-radius:5px;background:#11273a;color:#d8edff;font-size:10px;font-weight:700 }
+.second-half-start-editor .second-half-start-clear { border-color:#34465c;background:#101720;color:#aabbd0 }
+.second-half-start-error { grid-column:2 / -1;color:#ff8991;font-size:10px }
+.second-half-start-error[hidden] { display:none }
+.welcome-dialog {
+  width:min(520px,calc(100vw - 28px));max-width:none;padding:0;
+  border:1px solid #315477;border-radius:14px;background:#0b111a;color:var(--text);
+  box-shadow:0 20px 70px #000c,0 0 30px #278ceb25
+}
+.welcome-dialog::backdrop { background:#03070ce8;backdrop-filter:blur(5px) }
+.welcome-card { display:grid;gap:13px;padding:clamp(20px,5vw,30px) }
+.welcome-brand { display:flex;align-items:center;width:max-content;gap:0;min-height:42px }
+.welcome-brand .db-labs-logo { width:70px;height:42px }
+.welcome-brand .db-labs-name { font-size:18px }
+.welcome-card h2 { margin:0;color:#e6f1fc;font-size:clamp(23px,6vw,30px);letter-spacing:-.03em }
+.welcome-lead { margin:0;color:#a8b8cb;font-size:13px;line-height:1.6 }
+.welcome-features { display:grid;gap:8px;margin:0;padding:0;list-style:none }
+.welcome-features li { padding:9px 10px;border:1px solid #202f40;border-radius:6px;background:#0e1721;color:#9eafc2;font-size:11px;line-height:1.5 }
+.welcome-features strong { color:#d4e7fb }
+.welcome-mode-label { margin:5px 0 0;color:#c7d9ec;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase }
+.welcome-mode-actions { display:grid;grid-template-columns:1fr 1fr;gap:9px }
+.welcome-mode-button { min-height:48px;border:1px solid #3d82bd;background:#11273a;color:#e0f1ff;font-size:12px }
+.welcome-mode-button:hover { border-color:#72bdff;box-shadow:0 0 19px #278ceb50 }
+.welcome-dismiss { display:flex;align-items:center;gap:8px;color:#9aabc0;font-size:11px }
+.welcome-dismiss input { width:17px;height:17px;accent-color:#53a6ff }
+.welcome-footnote { margin:0;color:#72849a;font-size:10px;line-height:1.5 }
 .beta-panel {
   width:min(1080px,calc(100vw - 28px));
   max-width:none;
@@ -2181,6 +2259,15 @@ body.live-concert-mode .button-marker {
   }
 }
 @media(max-width:560px) {
+  .second-half-start-editor { grid-template-columns:minmax(0,1fr) auto; margin-left:0 }
+  .second-half-start-copy,.second-half-start-editor input,.second-half-start-error { grid-column:1 / -1 }
+  .welcome-mode-actions { grid-template-columns:1fr }
+  .topbar-actions { gap:3px }
+  .wordmark { gap:6px;font-size:9px;letter-spacing:.1em }
+  .wordmark-mark { width:24px;height:24px }
+  .topbar-tool-button,.manual-button,.mode-toggle-button { padding:0 5px;font-size:8px }
+  .theme-toggle { width:32px;min-width:32px;min-height:34px;padding:0;justify-content:center }
+  .theme-toggle-label { display:none }
   .beta-panel {
     width:calc(100vw - 16px);
     max-height:96vh;
@@ -2266,6 +2353,488 @@ body.live-concert-mode .button-marker {
   }
 }
 
+/* Muted light theme: warm paper surfaces, ink text, and soft amber/blue glow. */
+html.light-theme {
+  color-scheme:light;
+  --page:#e5dfd5;
+  --line:#b9ad9c;
+  --text:#39332d;
+  --muted:#71665b;
+  --blue:#286e9f;
+  --red:#c74753
+}
+html.light-theme body {
+  background:radial-gradient(ellipse at 68% 38%,#d7c9b6 0,transparent 48%),var(--page);
+  color:#39332d
+}
+html.light-theme .topbar { border-color:#d1dae3 }
+html.light-theme .wordmark { color:#273a50 }
+html.light-theme .wordmark-mark { border-color:#a7bfd4;box-shadow:0 0 14px #3b80b51c }
+html.light-theme .session-label { color:#586d83 }
+html.light-theme .workspace-heading h1,
+html.light-theme h2,
+html.light-theme .take-number-line { color:#26384c }
+html.light-theme .workspace-heading .eyebrow,
+html.light-theme .eyebrow { color:#3478a9 }
+html.light-theme .intro,
+html.light-theme .utility-intro,
+html.light-theme .share-help,
+html.light-theme .welcome-lead,
+html.light-theme .manual-lead { color:#5d7085 }
+html.light-theme .take-counter,
+html.light-theme .timer-card,
+html.light-theme .control-panel,
+html.light-theme .history-panel,
+html.light-theme .daw-sync-panel,
+html.light-theme .midi-map-panel,
+html.light-theme .share-panel,
+html.light-theme .manual-section {
+  border-color:#b7a995;
+  background:linear-gradient(150deg,#f0ece4,#e2dbd0 82%);
+  box-shadow:0 13px 30px #55432e25,0 0 23px #be8a4b2a
+}
+html.light-theme .take-counter { background:linear-gradient(145deg,#f0ebe2,#e1d9cd) }
+html.light-theme .take-counter .eyebrow { color:#698096 }
+html.light-theme .take-number-line { text-shadow:0 0 24px #348ce326 }
+html.light-theme .take-suffix { color:#397ba9 }
+html.light-theme .timer-topline { color:#667b90 }
+html.light-theme .live-label { border-color:#c5d1dc;color:#687b8f }
+html.light-theme .timecode { color:#26384c;text-shadow:0 0 20px #348ce326 }
+html.light-theme .timer-footnote,
+html.light-theme .take-counter-note { color:#697e93 }
+html.light-theme .timer-card.is-recording,
+html.light-theme .history-panel.is-recording {
+  border-color:#d9959c;
+  background:linear-gradient(145deg,#fff5f4,#f6e9e9 78%);
+  box-shadow:0 0 26px #df53611c,inset 0 0 24px #df53610d
+}
+html.light-theme .timer-card.is-recording .live-label { color:#b33c49;border-color:#d99aa1;background:#f9e4e5 }
+html.light-theme .timer-card.is-recording .timecode { color:#5b2930;text-shadow:0 0 18px #d84b5b2a }
+html.light-theme .button,
+html.light-theme .button-marker,
+html.light-theme .topbar-tool-button,
+html.light-theme .manual-button,
+html.light-theme .mode-toggle-button,
+html.light-theme .theme-toggle,
+html.light-theme .share-button,
+html.light-theme .log-toggle,
+html.light-theme .midi-map-button,
+html.light-theme .tools-menu button,
+html.light-theme .second-half-start-editor button,
+html.light-theme .beta-utility-button,
+html.light-theme .beta-close-button {
+  border-color:#b5a691;
+  background:#eee8de;
+  color:#493f34
+}
+html.light-theme .button:hover,
+html.light-theme .topbar-tool-button:hover,
+html.light-theme .topbar-tool-button[aria-expanded="true"],
+html.light-theme .manual-button:hover,
+html.light-theme .mode-toggle-button:hover,
+html.light-theme .theme-toggle:hover,
+html.light-theme .share-button:hover,
+html.light-theme .share-button[aria-expanded="true"],
+html.light-theme .log-toggle:hover,
+html.light-theme .midi-map-button:hover,
+html.light-theme .midi-map-button[aria-expanded="true"],
+html.light-theme .tools-menu button:hover,
+html.light-theme .tools-menu button[aria-expanded="true"],
+html.light-theme .second-half-start-editor button:hover {
+  border-color:#b8834f;
+  background:#e8ddce;
+  color:#4a4035;
+  box-shadow:0 7px 20px #9a683344,0 0 15px #3d76a33d
+}
+html.light-theme .button-record,
+html.light-theme .button-record:hover,
+html.light-theme .button-record[aria-pressed="true"] {
+  border-color:#d1838a;background:#f7e4e5;color:#a53441
+}
+html.light-theme .button-stop { border-color:#bdcbd8;background:#f4f7fa;color:#344b63 }
+html.light-theme .button-stop.is-stop-holding { border-color:#d3af49;background:#f9efc8;color:#574813 }
+html.light-theme .button-stop.is-stop-holding .stop-countdown { border-color:#c5a339;background:#f2e2a2;color:#51430e }
+html.light-theme .stop-countdown { border-color:#d5bd69;background:#f8edc5;color:#594914 }
+html.light-theme .button-marker .button-icon { color:#3478a9 }
+html.light-theme .button-marker:nth-child(2) .button-icon { color:#bd5963 }
+html.light-theme .button-marker:nth-child(3) .button-icon { color:#8064aa }
+html.light-theme kbd { border-color:#cbd5df;background:#e8edf2;color:#53687d }
+html.light-theme .reset-button { color:#596e83 }
+html.light-theme .reset-button:hover { color:#ae3b48 }
+html.light-theme .history-heading .eyebrow { color:#3478a9 }
+html.light-theme .history-columns,
+html.light-theme .history-footer { border-color:#d1dae3;color:#718398 }
+html.light-theme .marker-row { border-color:#dce3e9 }
+html.light-theme .marker-name { color:#354b62 }
+html.light-theme .marker-take-number { color:#3476a5 }
+html.light-theme .marker-time { color:#425a72 }
+html.light-theme .marker-row[data-type="False take"] { background:#f8eeee }
+html.light-theme .marker-row[data-type="Noise"] { background:#f2eef8 }
+html.light-theme .marker-row[data-type="Intermission"] .marker-symbol { color:#647b95 }
+html.light-theme .marker-row[data-type="Noise"] .marker-symbol { color:#8064aa }
+html.light-theme .marker-delete-button { border-color:#d89aa0;background:#f8e7e8;color:#b33c49 }
+html.light-theme .marker-delete-button:hover { border-color:#c65a66;background:#f3dadd;color:#992f3b;box-shadow:0 0 11px #df526135 }
+html.light-theme .empty-state { color:#73869a }
+html.light-theme .empty-glyph { color:#7194b1 }
+html.light-theme .tools-menu { border-color:#c3d0dc;background:#f5f8fb;box-shadow:0 14px 34px #34536d20 }
+html.light-theme .sync-connection-indicator,
+html.light-theme .sync-readouts p,
+html.light-theme .sync-readouts label,
+html.light-theme .sync-readouts select,
+html.light-theme .sync-readouts input,
+html.light-theme .daw-connection-row select,
+html.light-theme .sync-setup-notes,
+html.light-theme .midi-map-row,
+html.light-theme .midi-map-footer,
+html.light-theme .share-option,
+html.light-theme .second-half-start-editor,
+html.light-theme .welcome-features li {
+  border-color:#d0dae3;background:#f0f4f7;color:#52687e
+}
+html.light-theme .sysex-status-indicator { border-color:#cbd6e0;background:#f0f4f7;color:#52687e }
+html.light-theme .sysex-status-copy strong,
+html.light-theme .midi-learn-row > span:first-child { color:#344b62 }
+html.light-theme .midi-assignment,
+html.light-theme .midi-device-label { color:#687d92 }
+html.light-theme .midi-close-button { border-color:#bdcbd8;background:#f4f7fa;color:#53687d }
+html.light-theme .midi-close-button:hover { border-color:#6d9fc5;color:#234e73 }
+html.light-theme .midi-learn-button { border-color:#bdcbd8;background:#e7eef4;color:#355875 }
+html.light-theme .midi-learn-button:hover,
+html.light-theme .midi-learn-button.is-learning { border-color:#6d9fc5;background:#dceaf4;box-shadow:0 0 12px #278ceb25 }
+html.light-theme .sysex-status-tooltip { border-color:#c6d2dd;background:#f6f8fa;color:#40566c;box-shadow:0 9px 24px #2f4c6528 }
+html.light-theme .sync-readouts strong { color:#324a62 }
+html.light-theme .sync-setup-notes summary { color:#315f84 }
+html.light-theme .midi-status,
+html.light-theme .daw-sync-status,
+html.light-theme .status-message { color:#536b82 }
+html.light-theme input:not([type="checkbox"]),
+html.light-theme select,
+html.light-theme textarea,
+html.light-theme .second-half-start-editor input {
+  border-color:#bdcbd8;background:#fff;color:#26394d
+}
+html.light-theme input::placeholder { color:#8999a9 }
+html.light-theme .second-half-start-copy strong,
+html.light-theme .welcome-features strong { color:#31485f }
+html.light-theme .second-half-start-copy span,
+html.light-theme .welcome-dismiss,
+html.light-theme .welcome-footnote { color:#687d92 }
+html.light-theme .second-half-start-editor .second-half-start-clear { background:#e5ebf0;color:#53687d }
+html.light-theme .share-mode-note,
+html.light-theme .share-format,
+html.light-theme .share-file-label { color:#526980 }
+html.light-theme .welcome-dialog,
+html.light-theme .beta-panel {
+  border-color:#c4d1dd;background:#f5f7f9;color:#293c50;
+  box-shadow:0 20px 70px #1e385024,0 0 28px #278ceb15
+}
+html.light-theme .welcome-dialog::backdrop,
+html.light-theme .beta-panel::backdrop { background:#26384b55;backdrop-filter:blur(4px) }
+html.light-theme .welcome-card h2,
+html.light-theme .beta-panel-heading h2 { color:#26384c }
+html.light-theme .welcome-mode-label { color:#415a72 }
+html.light-theme .welcome-features li { background:#edf2f6 }
+html.light-theme .welcome-mode-button { border-color:#93b2cc;background:#e4eef6;color:#294e6d }
+html.light-theme .beta-panel-heading { border-color:#d4dde5;background:linear-gradient(120deg,#e8eff5,#f6f8fa) }
+html.light-theme .beta-panel-heading .eyebrow { color:#3478a9 }
+html.light-theme .beta-panel-lead,
+html.light-theme .beta-doc-section p,
+html.light-theme .beta-doc-section li,
+html.light-theme .beta-compat-card p,
+html.light-theme .beta-log-heading p,
+html.light-theme .beta-privacy-note { color:#52677c }
+html.light-theme .beta-version-strip,
+html.light-theme .beta-doc-section,
+html.light-theme .beta-status-card,
+html.light-theme .beta-compat-card,
+html.light-theme .beta-event-log,
+html.light-theme .beta-panel-footer { border-color:#d2dce5;background:#eef2f6 }
+html.light-theme .beta-version-strip strong,
+html.light-theme .beta-status-card strong { color:#344b62 }
+html.light-theme .beta-status-card span:last-child,
+html.light-theme .beta-event-log time { color:#637a90 }
+html.light-theme .beta-compat-card h4,
+html.light-theme .beta-log-heading h4,
+html.light-theme .beta-doc-section h3,
+html.light-theme .beta-doc-section h4 { color:#326b98 }
+html.light-theme .beta-event-log .beta-event-category { color:#3478a9 }
+html.light-theme .beta-doc-section code,
+html.light-theme .beta-doc-table th { color:#326b98 }
+html.light-theme .beta-doc-table td { color:#52677c }
+html.light-theme .beta-doc-table th,
+html.light-theme .beta-doc-table td { border-color:#d5dee6 }
+html.light-theme .beta-change-entry { border-color:#cbd7e1;background:#e8eff5 }
+html.light-theme .beta-change-entry span { color:#586e83 }
+html.light-theme .db-labs-logo { filter:drop-shadow(0 0 7px #db55702a) }
+html.light-theme .manual-shell .manual-top { border-color:#cbd5df }
+html.light-theme .manual-shell .manual-top a { color:#315f84 }
+html.light-theme .manual-shell .manual-title { color:#26384c }
+html.light-theme .manual-shell .manual-section h2,
+html.light-theme .manual-shell .manual-section h3 { color:#314b64 }
+html.light-theme .manual-shell .manual-section p,
+html.light-theme .manual-shell .manual-section li { color:#52677c }
+html.light-theme .manual-table th,
+html.light-theme .manual-table td { border-color:#d4dde5;color:#52677c }
+html.light-theme .manual-table th { color:#3478a9 }
+html.light-theme .manual-callout { border-color:#5590bd;background:#e3edf5;color:#38536b !important }
+html.light-theme .toast { border-color:#b9cad8;background:#f6f8fa;color:#334c64;box-shadow:0 10px 30px #314c6520 }
+
+/* The warm theme uses stronger edges and layered shadows to separate panels. */
+html.light-theme .take-counter,
+html.light-theme .timer-card,
+html.light-theme .control-panel,
+html.light-theme .history-panel,
+html.light-theme .daw-sync-panel,
+html.light-theme .midi-map-panel,
+html.light-theme .share-panel,
+html.light-theme .manual-section {
+  border-color:#a99a86;
+  box-shadow:0 14px 32px #56432e30,0 0 25px #ba804137
+}
+html.light-theme .history-panel { background:linear-gradient(150deg,#f0ebe2,#e5ded3 82%) }
+html.light-theme .control-panel { background:linear-gradient(150deg,#e6dfd4,#ddd5c9 88%) }
+html.light-theme .take-counter,
+html.light-theme .timer-card { border-color:#ad9a80 }
+html.light-theme .take-counter { box-shadow:inset 0 1px #ffffff99,0 10px 27px #5b48322f,0 0 20px #c0925640 }
+html.light-theme .timer-card { box-shadow:inset 0 1px #ffffff99,0 9px 24px #5b483226,0 0 18px #527da32f }
+html.light-theme .timer-card.is-recording,
+html.light-theme .history-panel.is-recording {
+  border-color:#c28077;
+  background:linear-gradient(145deg,#f1e2dc,#e8d5d1 78%);
+  box-shadow:0 12px 30px #9a4e4830,0 0 23px #d26b5738,inset 0 0 22px #b44a3d12
+}
+html.light-theme .button,
+html.light-theme .button-marker,
+html.light-theme .topbar-tool-button,
+html.light-theme .manual-button,
+html.light-theme .mode-toggle-button,
+html.light-theme .theme-toggle,
+html.light-theme .share-button,
+html.light-theme .log-toggle,
+html.light-theme .midi-map-button,
+html.light-theme .midi-close-button,
+html.light-theme .midi-learn-button,
+html.light-theme .second-half-start-editor button {
+  border-color:#b1a18b
+}
+html.light-theme .button:hover,
+html.light-theme .topbar-tool-button:hover,
+html.light-theme .manual-button:hover,
+html.light-theme .mode-toggle-button:hover,
+html.light-theme .theme-toggle:hover,
+html.light-theme .share-button:hover,
+html.light-theme .log-toggle:hover,
+html.light-theme .midi-map-button:hover,
+html.light-theme .midi-learn-button:hover,
+html.light-theme .second-half-start-editor button:hover {
+  box-shadow:0 8px 22px #98653545,0 0 16px #3c77a443
+}
+html.light-theme .button-record,
+html.light-theme .button-record:hover,
+html.light-theme .button-record[aria-pressed="true"] {
+  border-color:#c77778;background:#f0dedd;color:#8e343b
+}
+html.light-theme .button-stop { border-color:#b1a18b;background:#eae4da;color:#493f34 }
+html.light-theme .button-stop.is-stop-holding { border-color:#b88837;background:#ead9a7;color:#514018 }
+html.light-theme .marker-row { border-color:#cfc5b7 }
+html.light-theme .marker-row:nth-child(even) { background:#e9e2d8 }
+html.light-theme .marker-row[data-type="False take"] { background:#efe0dc }
+html.light-theme .marker-row[data-type="Noise"] { background:#e9e2e9 }
+html.light-theme input:not([type="checkbox"]),
+html.light-theme select,
+html.light-theme textarea,
+html.light-theme .second-half-start-editor input {
+  border-color:#ac9d89;background:#f0ebe3;color:#3e372f
+}
+html.light-theme .sync-connection-indicator,
+html.light-theme .sysex-status-indicator,
+html.light-theme .sync-readouts p,
+html.light-theme .sync-readouts label,
+html.light-theme .sync-setup-notes,
+html.light-theme .midi-learn-row,
+html.light-theme .share-option,
+html.light-theme .second-half-start-editor,
+html.light-theme .welcome-features li,
+html.light-theme .beta-status-card,
+html.light-theme .beta-compat-card,
+html.light-theme .beta-event-log {
+  border-color:#c0b4a3;background:#e9e3d9
+}
+html.light-theme .tools-menu {
+  border-color:#b8a994;background:#eee9df;
+  box-shadow:0 14px 30px #5c49332e,0 0 18px #bf874035
+}
+html.light-theme .welcome-dialog,
+html.light-theme .beta-panel {
+  border-color:#ad9f8d;background:#eee9df;
+  box-shadow:0 22px 70px #48372242,0 0 30px #bc82402e
+}
+html.light-theme .welcome-features li { background:#e9e3d9 }
+html.light-theme .beta-panel-heading { background:linear-gradient(120deg,#e4ddd2,#f0ebe3) }
+html.light-theme .beta-version-strip,
+html.light-theme .beta-doc-section,
+html.light-theme .beta-panel-footer { border-color:#c0b4a3;background:#e7e0d6 }
+html.light-theme .toast { border-color:#aa9983;background:#eee9df;color:#433a30;box-shadow:0 12px 30px #59452d35,0 0 16px #b77c3940 }
+
+/* Reference inspired light skin: misty canvas, clean cards, quiet teal and gold. */
+html.light-theme {
+  --page:#e7efed;
+  --line:#c5d2d0;
+  --text:#2d3d3c;
+  --muted:#60716f;
+  --blue:#4b7f9e
+}
+html.light-theme body {
+  background:radial-gradient(ellipse at 18% 12%,#d8e8e4 0,transparent 42%),#e7efed;
+  color:#2d3d3c
+}
+html.light-theme .topbar { border-color:#c8d6d3 }
+html.light-theme .wordmark { color:#2e4140 }
+html.light-theme .wordmark-mark { border-color:#a7c0bb;color:#477f77;box-shadow:0 0 15px #4e897d28 }
+html.light-theme .workspace-heading h1,
+html.light-theme h2,
+html.light-theme .take-number-line { color:#2b3b3a }
+html.light-theme .workspace-heading .eyebrow,
+html.light-theme .eyebrow { color:#4d8279 }
+html.light-theme .intro,
+html.light-theme .utility-intro,
+html.light-theme .share-help,
+html.light-theme .welcome-lead,
+html.light-theme .manual-lead { color:#5d706d }
+html.light-theme .take-counter,
+html.light-theme .timer-card,
+html.light-theme .control-panel,
+html.light-theme .history-panel,
+html.light-theme .daw-sync-panel,
+html.light-theme .midi-map-panel,
+html.light-theme .share-panel,
+html.light-theme .manual-section {
+  border-color:#bfcecb;
+  border-radius:14px;
+  box-shadow:0 12px 30px #3f625d26,0 2px 5px #31494216,0 0 18px #c29a5b16
+}
+html.light-theme .take-counter,
+html.light-theme .timer-card,
+html.light-theme .history-panel,
+html.light-theme .share-panel,
+html.light-theme .manual-section { background:linear-gradient(150deg,#fbfcfb,#f4f7f5 85%) }
+html.light-theme .control-panel { background:linear-gradient(150deg,#f0f5f3,#e9f0ed 88%) }
+html.light-theme .take-counter { border-color:#afc2bd }
+html.light-theme .take-counter .eyebrow,
+html.light-theme .timer-topline { color:#687c78 }
+html.light-theme .timecode { color:#293b3a;text-shadow:0 0 18px #4d819e20 }
+html.light-theme .live-label { border-color:#c1d0cc;background:#edf3f1;color:#58706d }
+html.light-theme .timer-card.is-recording,
+html.light-theme .history-panel.is-recording {
+  border-color:#d39592;
+  background:linear-gradient(145deg,#fbf3f1,#f3e6e3 82%);
+  box-shadow:0 12px 30px #a9575230,0 0 23px #d26b5731,inset 0 0 20px #b44a3d0c
+}
+html.light-theme .button,
+html.light-theme .button-marker,
+html.light-theme .topbar-tool-button,
+html.light-theme .manual-button,
+html.light-theme .mode-toggle-button,
+html.light-theme .theme-toggle,
+html.light-theme .share-button,
+html.light-theme .log-toggle,
+html.light-theme .midi-map-button,
+html.light-theme .midi-close-button,
+html.light-theme .midi-learn-button,
+html.light-theme .second-half-start-editor button {
+  border-color:#bdceca;
+  border-radius:8px;
+  background:#f8faf9;
+  color:#3b514e
+}
+html.light-theme .button:hover,
+html.light-theme .topbar-tool-button:hover,
+html.light-theme .manual-button:hover,
+html.light-theme .mode-toggle-button:hover,
+html.light-theme .theme-toggle:hover,
+html.light-theme .share-button:hover,
+html.light-theme .log-toggle:hover,
+html.light-theme .midi-map-button:hover,
+html.light-theme .midi-learn-button:hover,
+html.light-theme .second-half-start-editor button:hover {
+  border-color:#78a59b;
+  background:#eef5f2;
+  color:#315a52;
+  box-shadow:0 8px 20px #447c7040,0 0 14px #d0a04b35
+}
+html.light-theme .button-record,
+html.light-theme .button-record:hover,
+html.light-theme .button-record[aria-pressed="true"] {
+  border-color:#d28f91;background:#f4e4e3;color:#973f46
+}
+html.light-theme .button-stop { border-color:#bdceca;background:#f4f7f6;color:#3b514e }
+html.light-theme .button-stop.is-stop-holding { border-color:#c09a49;background:#f0e2bc;color:#594a27 }
+html.light-theme .button-stop.is-stop-holding .stop-countdown,
+html.light-theme .stop-countdown { border-color:#d1b05f;background:#f4e9ca;color:#5c4c24 }
+html.light-theme .button-marker .button-icon { color:#4b7f9e }
+html.light-theme .button-marker:nth-child(2) .button-icon { color:#bd5963 }
+html.light-theme .button-marker:nth-child(3) .button-icon { color:#8064aa }
+html.light-theme .share-button,
+html.light-theme .welcome-mode-button {
+  border-color:#d0ae66;
+  background:#f5e8c8;
+  color:#574a2e
+}
+html.light-theme .share-button:hover,
+html.light-theme .welcome-mode-button:hover { border-color:#c79c48;background:#efddad;color:#4b3e22 }
+html.light-theme .history-columns,
+html.light-theme .history-footer { border-color:#d3ddda;color:#6f817e }
+html.light-theme .marker-row { border-color:#d8e1de }
+html.light-theme .marker-row:nth-child(even) { background:#f0f5f2 }
+html.light-theme .marker-row[data-type="False take"] { background:#f6e9e7 }
+html.light-theme .marker-row[data-type="Noise"] { background:#f0ebf4 }
+html.light-theme .marker-name { color:#3c514e }
+html.light-theme .marker-take-number { color:#477e9c }
+html.light-theme .marker-time { color:#536a66 }
+html.light-theme .marker-delete-button { border-color:#d49a9c;background:#f7e8e8;color:#ad4b52 }
+html.light-theme .marker-delete-button:hover { border-color:#c65a66;background:#f1dedd;color:#912f3a;box-shadow:0 0 12px #df526148 }
+html.light-theme .sync-connection-indicator,
+html.light-theme .sysex-status-indicator,
+html.light-theme .sync-readouts p,
+html.light-theme .sync-readouts label,
+html.light-theme .sync-setup-notes,
+html.light-theme .midi-learn-row,
+html.light-theme .share-option,
+html.light-theme .second-half-start-editor,
+html.light-theme .welcome-features li,
+html.light-theme .beta-status-card,
+html.light-theme .beta-compat-card,
+html.light-theme .beta-event-log {
+  border-color:#cedbd7;
+  background:#f1f5f3;
+  color:#536965
+}
+html.light-theme input:not([type="checkbox"]),
+html.light-theme select,
+html.light-theme textarea,
+html.light-theme .second-half-start-editor input { border-color:#bccdc8;background:#fbfcfb;color:#344946 }
+html.light-theme .welcome-dialog,
+html.light-theme .beta-panel {
+  border-color:#bdceca;
+  background:#f4f7f5;
+  box-shadow:0 22px 65px #38595130,0 0 28px #c69a5630
+}
+html.light-theme .welcome-features li { background:#edf3f0 }
+html.light-theme .welcome-mode-label { color:#4a625e }
+html.light-theme .beta-panel-heading { border-color:#d2ddda;background:linear-gradient(120deg,#e7efec,#f5f8f6) }
+html.light-theme .beta-version-strip,
+html.light-theme .beta-doc-section,
+html.light-theme .beta-panel-footer { border-color:#cbd8d5;background:#edf3f0 }
+html.light-theme .beta-status-card strong,
+html.light-theme .beta-version-strip strong { color:#3c514d }
+html.light-theme .beta-doc-section p,
+html.light-theme .beta-doc-section li,
+html.light-theme .beta-compat-card p,
+html.light-theme .beta-log-heading p,
+html.light-theme .beta-privacy-note,
+html.light-theme .manual-shell .manual-section p,
+html.light-theme .manual-shell .manual-section li { color:#566c68 }
+html.light-theme .toast { border-color:#b9cbc6;background:#f7faf8;color:#354d49;box-shadow:0 12px 28px #38595132,0 0 16px #c69a5630 }
 /* iPad sizing keeps the existing reading order while scaling panels and controls. */
 @media(min-width:561px) and (max-width:1024px) {
   .app-shell {
@@ -2430,4 +2999,136 @@ body.live-concert-mode .button-marker {
     overflow-y:auto
   }
 }
+
+/* Recording uses a red frame while preserving the light-mode history surface. */
+html.light-theme .history-panel.is-recording {
+  border:3px solid #c65f64;
+  background:linear-gradient(150deg,#fbfcfb,#f4f7f5 85%);
+  box-shadow:0 0 0 1px #ffffffa8,0 0 23px #c94f5545,0 12px 28px #3f625d20
+}
+html.light-theme .history-panel.is-recording .marker-row,
+html.light-theme .history-panel.is-recording .marker-row:nth-child(even),
+html.light-theme .history-panel.is-recording .marker-row[data-type="False take"],
+html.light-theme .history-panel.is-recording .marker-row[data-type="Noise"] {
+  background:transparent
+}
+
+/* Light-mode recording accent option: soft rosewood instead of bright signal red. */
+html.light-theme .timer-card.is-recording {
+  border:2px solid #ae6a5d;
+  background:linear-gradient(150deg,#fbfcfb,#f4f7f5 85%);
+  box-shadow:0 0 13px 2px #a85c5140,0 0 28px #b9835b30,0 9px 24px #3f625d20
+}
+html.light-theme .history-panel.is-recording {
+  border:4px solid #ae6a5d;
+  background:linear-gradient(150deg,#fbfcfb,#f4f7f5 85%);
+  box-shadow:0 0 14px 3px #a85c5142,0 0 34px 7px #b9835b32,0 12px 28px #3f625d20
+}
+html.light-theme .timer-card.is-recording .live-label {
+  border-color:#c69a8b;
+  background:#eee4d9;
+  color:#8c5149
+}
+html.light-theme .timer-card.is-recording .timecode { color:#463735;text-shadow:0 0 18px #b5685d27 }
+html.light-theme .button-record,
+html.light-theme .button-record:hover,
+html.light-theme .button-record[aria-pressed="true"] {
+  border-color:#bf8176;
+  background:#f0e2d8;
+  color:#854c45
+}
+html.light-theme .button-record[aria-pressed="true"] { box-shadow:0 0 10px #a85c5130,0 0 20px #b9835b24 }
+html.light-theme .record-icon { background:#a95d54;box-shadow:0 0 9px #a95d5466 }
+html.light-theme body.is-recording .session-label { color:#94594f }
+html.light-theme body.is-recording .status-dot { background:#ae6a5d;box-shadow:0 0 9px #ae6a5d55 }
+html.light-theme .share-button {
+  border-color:#9ab4ad;
+  background:#e5efeb;
+  color:#3e635b;
+  box-shadow:0 3px 9px #496e6420
+}
+html.light-theme .share-button:hover,
+html.light-theme .share-button[aria-expanded="true"] {
+  border-color:#739d92;
+  background:#d9e9e3;
+  color:#31584f;
+  box-shadow:0 6px 16px #47796b35,0 0 12px #47796b2a
+}
+@keyframes light-record-glow {
+  from {
+    border-color:#aa675c;
+    box-shadow:0 0 0 1px #ffffffa8,0 0 10px 2px #a85c5134,0 0 23px 5px #b9835b22,0 12px 28px #3f625d18
+  }
+  to {
+    border-color:#bd7568;
+    box-shadow:0 0 0 1px #ffffffc0,0 0 18px 4px #a85c5152,0 0 40px 10px #b9835b36,0 12px 28px #3f625d20
+  }
+}
+html.light-theme .timer-card.is-recording,
+html.light-theme .history-panel.is-recording {
+  animation:light-record-glow 3s ease-in-out infinite alternate
+}
+@media(prefers-reduced-motion:reduce) {
+  html.light-theme .timer-card.is-recording,
+  html.light-theme .history-panel.is-recording {
+    animation:none;
+    border-color:#c4776a;
+    box-shadow:0 0 0 1px #ffffffc0,0 0 20px 5px #a85c5158,0 0 42px 11px #b9835b38,0 12px 28px #3f625d20
+  }
+}
+@keyframes dark-record-glow {
+  from {
+    border-color:#80343d;
+    box-shadow:0 0 12px 2px #ef394027,0 0 24px 5px #ef39401b,inset 0 0 25px #a42e3410
+  }
+  to {
+    border-color:#a9434b;
+    box-shadow:0 0 22px 5px #ef39404a,0 0 42px 10px #ef39402e,inset 0 0 27px #a42e3417
+  }
+}
+html:not(.light-theme) .timer-card.is-recording,
+html:not(.light-theme) .history-panel.is-recording {
+  animation:dark-record-glow 3s ease-in-out infinite alternate
+}
+@media(prefers-reduced-motion:reduce) {
+  html:not(.light-theme) .timer-card.is-recording,
+  html:not(.light-theme) .history-panel.is-recording {
+    animation:none;
+    border-color:#a9434b;
+    box-shadow:0 0 18px 4px #ef39403d,0 0 34px 8px #ef394027,inset 0 0 26px #a42e3414
+  }
+}
+html.light-theme .button:not(.button-record),
+html.light-theme .topbar-tool-button,
+html.light-theme .manual-button,
+html.light-theme .mode-toggle-button,
+html.light-theme .theme-toggle,
+html.light-theme .share-button,
+html.light-theme .log-toggle,
+html.light-theme .midi-map-button,
+html.light-theme .midi-close-button,
+html.light-theme .midi-learn-button,
+html.light-theme .second-half-start-editor button,
+html.light-theme .beta-utility-button,
+html.light-theme .beta-close-button {
+  border-color:#a8b8b2;
+  box-shadow:0 2px 5px #344e481d,inset 0 1px #ffffffa8
+}
+html.light-theme .button:not(.button-record):hover,
+html.light-theme .topbar-tool-button:hover,
+html.light-theme .manual-button:hover,
+html.light-theme .mode-toggle-button:hover,
+html.light-theme .theme-toggle:hover,
+html.light-theme .share-button:hover,
+html.light-theme .log-toggle:hover,
+html.light-theme .midi-map-button:hover,
+html.light-theme .midi-learn-button:hover,
+html.light-theme .second-half-start-editor button:hover,
+html.light-theme .beta-utility-button:hover,
+html.light-theme .beta-close-button:hover {
+  border-color:#7f9b93;
+  box-shadow:0 5px 12px #344e4828,0 0 10px #4c837429
+}
+html.light-theme .button-stop.is-stop-holding { border-color:#b88837 }
+html.light-theme .marker-delete-button { border-color:#c68185;box-shadow:0 2px 5px #7a3c3c19 }
 

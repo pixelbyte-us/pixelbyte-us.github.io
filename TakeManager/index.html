@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#080b10">
   <title>Take Tracker — Beta 1</title>
-  <link rel="stylesheet" href="./style.css?v=25" type="text/css">
-  <script src="app.js?v=1" defer></script>
+  <script>try{const saved=document.cookie.split("; ").find(item=>item.startsWith("takeTrackerTheme="))?.split("=")[1]||localStorage.getItem("takeTrackerTheme");if(saved==="light")document.documentElement.classList.add("light-theme")}catch{}</script>
+  <link rel="stylesheet" href="./style.css?v=38" type="text/css">
+  <script src="app.js?v=7" defer></script>
 </head>
 <body class="live-concert-mode">
   <main class="app-shell">
@@ -14,6 +15,7 @@
       <a class="wordmark" href="#" aria-label="Take Tracker home"><span class="wordmark-mark">T</span> TAKE TRACKER</a>
       <div class="topbar-actions">
         <button class="mode-toggle-button" id="mode-toggle-button" type="button" aria-label="Switch to Recording Session mode">Live Concert</button>
+        <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to light mode"><span class="theme-toggle-icon" aria-hidden="true">☼</span><span class="theme-toggle-label">Light Mode</span></button>
         <button class="topbar-tool-button" id="tools-menu-button" type="button" aria-expanded="false" aria-controls="tools-menu">Tools</button>
         <a class="manual-button" href="./manual.html">Manual</a>
         <p class="session-label"><span class="status-dot" id="status-dot"></span><span id="status-text">READY</span></p>
@@ -219,6 +221,33 @@
 
   </main>
 
+  <dialog class="welcome-dialog" id="welcome-dialog" aria-labelledby="welcome-title">
+    <div class="welcome-card">
+      <div class="welcome-brand" aria-label="dB Labs">
+        <svg class="db-labs-logo" viewBox="0 0 74 48" aria-hidden="true" focusable="false">
+          <defs><linearGradient id="welcome-wave-gradient" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ff4f87"/><stop offset="1" stop-color="#ffc45c"/></linearGradient></defs>
+          <path d="M4 25h5l3-8 5 17 5-25 5 31 5-27 5 20 4-9h5" fill="none" stroke="url(#welcome-wave-gradient)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <text x="52" y="34" fill="url(#welcome-wave-gradient)" font-family="Georgia,serif" font-size="19" font-weight="700" letter-spacing="-2">dB</text>
+        </svg>
+        <span class="db-labs-name">Labs</span>
+      </div>
+      <h2 id="welcome-title">Welcome To Take Tracker</h2>
+      <p class="welcome-lead">Keep a clear, time-stamped record of takes, musical events, and noise while you work.</p>
+      <ul class="welcome-features">
+        <li><strong>Mark as you go:</strong> keyboard, MIDI controller, or touch controls.</li>
+        <li><strong>Choose your clock:</strong> free-run stopwatch or incoming DAW timecode and transport.</li>
+        <li><strong>Keep the record:</strong> review, correct, and export marker history for your session.</li>
+      </ul>
+      <p class="welcome-mode-label">Choose A Starting Mode</p>
+      <div class="welcome-mode-actions">
+        <button class="button welcome-mode-button" type="button" data-start-mode="concert">Live Concert</button>
+        <button class="button welcome-mode-button" type="button" data-start-mode="recording">Recording Session</button>
+      </div>
+      <label class="welcome-dismiss"><input id="welcome-dont-show-again" type="checkbox"><span>Don’t show this again on this device</span></label>
+      <p class="welcome-footnote">You can switch modes at any time. Each mode keeps its own marker history.</p>
+    </div>
+  </dialog>
+
   <dialog class="beta-panel" id="beta-panel" aria-labelledby="beta-panel-title">
     <div class="beta-panel-shell">
       <header class="beta-panel-heading">
@@ -264,7 +293,7 @@
 
         <section class="beta-doc-section">
           <h3>1. How The App Runs</h3>
-          <p>The tracker is a static browser app: <code>index.html</code> provides the controls, <code>style.css</code> handles layout and mobile scaling, and <code>app.js</code> manages time, markers, MIDI, sync, and exports. It does not need a server-side database. The active marker histories live in memory and are cleared by Reset Session or a page reload. MIDI controller mappings are stored separately in this browser’s local storage and can be exported/imported as JSON.</p>
+          <p>The tracker is a static browser app: <code>index.html</code> provides the controls, <code>style.css</code> handles layout and mobile scaling, and <code>app.js</code> manages time, markers, MIDI, sync, and exports. It does not need a server-side database. The active marker histories live in memory and are cleared by Reset Session or a page reload. MIDI controller mappings use this browser’s local storage; the selected light/dark theme uses a one-year cookie. On first load, a welcome dialog lets the operator pick the starting mode; opting out stores a separate one-year dismissal cookie without storing session markers.</p>
           <p>Each marker records its type, mode-specific label, time, and—when DAW sync is active—frame position and frame-rate metadata. Recording Session and Live Concert keep separate histories so take numbering cannot affect piece numbering. Deleting a marker recalculates later take/piece labels from the remaining markers in chronological order.</p>
         </section>
 
@@ -274,10 +303,13 @@
             <li><strong>Without DAW sync:</strong> the local stopwatch starts on the first Record press. Record toggles pause/resume; Stop pauses only after its three-second hold. Each marker captures the stopwatch time at the instant its button or MIDI action is handled. These are elapsed session seconds, not the DAW’s absolute transport position.</li>
             <li><strong>With DAW sync:</strong> incoming MTC quarter-frame messages define the timeline position. Eight quarter-frame pieces are assembled into hours, minutes, seconds, frames, and a rate code. The app interpolates between updates for a smooth display, but the saved marker uses a frame position, not audio samples.</li>
             <li><strong>Transport state:</strong> MMC Play/Stop SysEx explicitly tells the app whether the DAW is moving. When MMC is unavailable, changing MTC is used as a fallback indication of playback; stationary MTC pauses the app indicator. This inference can mistake a timecode jump or scrub for playback.</li>
+            <li><strong>Intermission recovery:</strong> in DAW mode, MMC Play freezes extrapolation until a fresh complete MTC position arrives; marker actions wait during that short re-lock. In free-run Live Concert mode, Intermission only adds a marker, so the live workflow continues without a modal. Once stopped, that history row reveals a Second Half Start Timecode editor. Enter the second-half start before resuming or revise it after the concert; the app applies the timecode to the second-half segment and recalculates its markers while preserving first-half markers. The helper is UI-only and excluded from every export.</li>
+            <li><strong>Segment frame rate:</strong> second-half start timecode inherits the session rate. The app latches the configured Tools override or falls back to the existing 25 fps default; there is intentionally no per-intermission rate selector because the show does not change rate between halves.</li>
+            <li><strong>Timecode entry:</strong> the history editor inserts separators after each two digits as the operator types <code>HHMMSSFF</code>; pasted digits and already separated fields are accepted too. Short fields are left-padded with zeroes and missing trailing fields become <code>00</code>. Drop-frame semicolon placement follows the session rate automatically, while out-of-range values and skipped drop-frame labels are rejected.</li>
             <li><strong>Rates:</strong> automatic MTC identifies 24, 25, 29.97 drop, or 30 fps. A manual override also covers 23.976 and 29.97 non-drop. Drop-frame skips frame labels to keep clock time close to real time; it does not drop audio.</li>
             <li><strong>Formats:</strong> unsynced CSV is <code>HH:MM:SS.mmm</code>, rounded to milliseconds. SMPTE is <code>HH:MM:SS:FF</code>, where <code>FF</code> is a frame count. A colon/semicolon and three decimal digits are different time representations.</li>
           </ul>
-          <p>The two clock paths stay separate so the app never pretends its stopwatch is a DAW timecode. Frame rate does not change local elapsed-time CSV or REAPER seconds. It matters to SMPTE MIDI timing, synced marker interpretation, and a nonzero Sequoia WAV Start Timecode. Sequoia audio-marker offsets themselves are measured in samples in the chosen WAV.</p>
+          <p>The two clock paths stay separate so the app never presents a free-running stopwatch as DAW timecode. A free-run second-half offset starts a new marker timecode segment. The original marker times remain stored as session-relative elapsed time, allowing the operator to revise the start timecode later and recalculate only that segment. CSV shows the corrected result as milliseconds; SMPTE MIDI and Sequoia WAV marker calculations use the corrected frame position and inherited session rate. The inline editor is attached to the Intermission history row as a control, not as a marker record, so it cannot enter exports. Frame rate does not change ordinary unanchored local elapsed-time CSV or REAPER seconds. It matters to SMPTE MIDI timing, synced/manual marker interpretation, and a nonzero Sequoia WAV Start Timecode. Sequoia audio-marker offsets themselves are measured in samples in the chosen WAV.</p>
         </section>
 
         <section class="beta-doc-section">
@@ -285,8 +317,8 @@
           <h4>What Happens When You Add A Marker</h4>
           <ol>
             <li>A button, keyboard shortcut, or learned MIDI action calls the same marker action. The action first calculates its mode-specific label—for example, <code>Take 2b</code>, <code>Piece 3.II</code>, or <code>Noise</code>.</li>
-            <li>The tracker takes one clock snapshot. With valid DAW timecode, it stores the current interpolated frame, frame-rate ID, and displayed SMPTE label. Otherwise it stores elapsed milliseconds from the local stopwatch.</li>
-            <li>The marker record also gets a unique in-page ID, type, icon, and take/piece reference. It is added to the active mode’s in-memory history and rendered at the top of the list.</li>
+            <li>The tracker takes one clock snapshot. With valid DAW timecode, it stores the current interpolated frame, frame-rate ID, and displayed SMPTE label. In free-run mode, markers also retain their original session elapsed milliseconds. When a second-half offset exists, its frame-based timecode is calculated from that stable elapsed value.</li>
+            <li>The marker record also gets a unique in-page ID, type, clock source, icon, and take/piece reference. It is added to the active mode’s in-memory history and rendered at the top of the list. The Second Half Start editor is not a marker record and never enters an export.</li>
             <li>Exports sort a copy of that history from earliest to latest. The visible list remains newest first so the last action is easy to inspect.</li>
           </ol>
           <p>Record and Stop change the running state; they do not add take/piece markers. In DAW mode, Play/Stop transport controls the running light and red recording highlight. The app treats DAW playback and recording alike and does not detect a DAW’s separate record-enable state.</p>
@@ -299,7 +331,7 @@
               <tr><td>Both</td><td>Noise</td><td>N</td><td>Adds a marker without incrementing a take or piece.</td></tr>
               <tr><td>Recording Session</td><td>Take / False Take</td><td>T / F</td><td>Take increments the number; False Take adds a, b, c… to the current number.</td></tr>
               <tr><td>Live Concert</td><td>New Piece / Movement</td><td>P / M</td><td>Piece increments the number; Movement adds I, II, III… to it.</td></tr>
-              <tr><td>Live Concert</td><td>Intermission</td><td>I</td><td>Adds a marker without changing the piece number.</td></tr>
+              <tr><td>Live Concert</td><td>Intermission</td><td>I</td><td>Adds a marker without changing the piece number. After recording stops in free-run mode, its history row can edit the second-half start timecode.</td></tr>
             </tbody>
           </table></div>
           <p>Take, false-take, piece, and movement labels are derived from the surviving markers in chronological order. Deleting an earlier marker can therefore renumber later markers; the history display and exports are recalculated together. Each mode’s numbering is independent. Reset clears both histories and counters after confirmation, but leaves MIDI mappings intact. Marker history is memory-only in Beta 1 and is lost on reload.</p>
@@ -313,7 +345,7 @@
           <ol>
             <li>Open Tools → DAW Timecode Sync, choose the DAW/OS profile, request MIDI access, and select the loopback input receiving the DAW’s output. Profiles supply setup instructions; the browser ultimately listens to the selected MIDI input.</li>
             <li>MTC answers <strong>“Where is the playhead?”</strong> It supplies timecode position and rate. MTC itself does not reliably answer whether the DAW is playing or stopped.</li>
-            <li>MMC answers <strong>“What is the transport doing?”</strong> Its Play/Stop commands are System Exclusive messages. The browser needs the SysEx permission path to read MMC. If permission is denied, MTC position can still work while transport is inferred from changing timecode.</li>
+            <li>MMC answers <strong>“What is the transport doing?”</strong> Its Play/Stop commands are System Exclusive messages. The browser needs the SysEx permission path to read MMC. After MMC Play, the app briefly waits for a fresh complete MTC position before allowing marker actions. If permission is denied, MTC position can still work while transport is inferred from changing timecode.</li>
             <li>When DAW input is selected, R and the app’s Stop hold do not command the DAW. The DAW is the transport authority; the app only mirrors its received state and stamps markers at its position.</li>
           </ol>
           <p>Think of the two indicators separately: the connection light says whether MIDI/timecode is arriving; the MMC/SysEx light says whether explicit transport messages were received. MTC can be connected while MMC is unavailable. In that case the clock may be correct even if the red recording indicator does not perfectly match Play/Stop. The SysEx tooltip explains this behavior.</p>
@@ -325,8 +357,8 @@
           <div class="beta-doc-table-wrap"><table class="beta-doc-table">
             <thead><tr><th>Export</th><th>Position basis</th><th>Use</th></tr></thead>
             <tbody>
-              <tr><td>CSV</td><td>Unsynced: elapsed <code>HH:MM:SS.mmm</code>. Synced: captured SMPTE timecode.</td><td>Readable marker list. Date and mode form the filename stem.</td></tr>
-              <tr><td>Standard MIDI Type 1</td><td>SMPTE MIDI time division; selected/saved rate, or 25 fps fallback.</td><td>Marker meta-events for Pro Tools and REAPER. Pro Tools only imports MIDI markers when the session has no markers already.</td></tr>
+              <tr><td>CSV</td><td>Local or manually offset: <code>HH:MM:SS.mmm</code>. DAW-synced: captured SMPTE timecode.</td><td>Readable marker list. Date and mode form the filename stem.</td></tr>
+              <tr><td>Standard MIDI Type 1</td><td>SMPTE MIDI time division; saved marker rate, selected rate, or 25 fps fallback.</td><td>Marker meta-events for Pro Tools and REAPER. Pro Tools only imports MIDI markers when the session has no markers already.</td></tr>
               <tr><td>REAPER .rpp</td><td>Marker positions in seconds.</td><td>Import from Region/Marker Manager; choose Merge to keep existing markers.</td></tr>
               <tr><td>Sequoia marked WAV</td><td>WAV sample offsets calculated from each marker and the entered WAV start timecode.</td><td>Creates a copy of the selected PCM/float RIFF WAV with named audio cue markers. The source is unchanged; import/use the marked copy and enable Audio marker display.</td></tr>
             </tbody>
@@ -336,10 +368,10 @@
 
         <section class="beta-doc-section">
           <h3>6. Beta 1 Progress And Known Gaps</h3>
-          <p><strong>Implemented:</strong> two tracker modes, numbering/recalculation, marker deletion and history scrolling, keyboard/MIDI controls and preset import/export, one-way MTC/MMC receive profiles, connection/SysEx indicators, CSV/MIDI/REAPER exports, Sequoia WAV audio-marker copy, responsive layout, this technical overview, and a privacy-safe diagnostics dashboard with event log.</p>
+          <p><strong>Implemented:</strong> two tracker modes, numbering/recalculation, marker deletion and history scrolling, keyboard/MIDI controls and preset import/export, one-way MTC/MMC receive profiles with transport re-lock, editable free-run second-half timecode offsets, connection/SysEx indicators, CSV/MIDI/REAPER exports, Sequoia WAV audio-marker copy, responsive layout, saved dark/light themes, first-load mode selection, this technical overview, and a privacy-safe diagnostics dashboard with event log.</p>
           <p><strong>Checked in this build:</strong> JavaScript syntax, UI element wiring, and structural checks for generated MIDI, REAPER, and marked-WAV files. <strong>Not yet confirmed:</strong> live import and timing inside each supported Pro Tools, Sequoia, and REAPER version, plus end-to-end DAW/loopback behavior across supported OS/browser combinations.</p>
           <p><strong>Version tracking:</strong> Beta 1 is the feature baseline dated 2026-12-06. Add a dated entry here whenever behavior changes; increment the beta label for a release milestone. Keep the MIDI preset JSON version separate from the app version.</p>
-          <div class="beta-change-entry"><strong>Beta 1 · 2026-12-06</strong><span>Tracked baseline: dual modes, local and DAW timing, MIDI mapping/presets, multi-format exports, technical documentation, and live developer diagnostics.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1 · 2026-12-06</strong><span>Added non-blocking, editable second-half timecode offsets for free-run concerts; first-load product/mode welcome with optional one-year cookie dismissal; saved dark/light themes; and clear Hold to Stop text during the stop countdown.</span></div>
         </section>
       </div>
 
