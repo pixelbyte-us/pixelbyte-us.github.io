@@ -1166,7 +1166,7 @@ function setColorTheme(theme, persist = true) {
   themeToggleButton.setAttribute("aria-label", `Switch to ${isLight ? "dark" : "light"} mode`);
   themeToggleButton.querySelector(".theme-toggle-icon").textContent = isLight ? "☾" : "☼";
   themeToggleButton.querySelector(".theme-toggle-label").textContent = isLight ? "Dark Mode" : "Light Mode";
-  document.querySelector('meta[name="theme-color"]').content = isLight ? "#e7efed" : "#141517";
+  document.querySelector('meta[name="theme-color"]').content = isLight ? "#eee8df" : "#141517";
   if (persist) {
     const savedTheme = isLight ? "light" : "dark";
     if (writeThemeCookie(savedTheme)) {
