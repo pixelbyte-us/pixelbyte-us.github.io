@@ -3132,3 +3132,151 @@ html.light-theme .beta-close-button:hover {
 html.light-theme .button-stop.is-stop-holding { border-color:#b88837 }
 html.light-theme .marker-delete-button { border-color:#c68185;box-shadow:0 2px 5px #7a3c3c19 }
 
+/* Neutral charcoal surfaces inspired by the dark dashboard reference. */
+html:not(.light-theme) {
+  --page:#141517;
+  --line:#343539;
+  --text:#ececef;
+  --muted:#9b9ba0
+}
+html:not(.light-theme) body {
+  background:radial-gradient(ellipse at 68% 38%,#222326 0,transparent 46%),#141517;
+  color:#ececef
+}
+html:not(.light-theme) .topbar { border-color:#292a2d }
+html:not(.light-theme) .wordmark { color:#ededef }
+html:not(.light-theme) .wordmark-mark { border-color:#45464a;box-shadow:0 0 16px #00000055 }
+html:not(.light-theme) .session-label { color:#b4b4b8 }
+html:not(.light-theme) .workspace-heading h1,
+html:not(.light-theme) h2,
+html:not(.light-theme) .take-number-line { color:#f0f0f2 }
+html:not(.light-theme) .workspace-heading .eyebrow,
+html:not(.light-theme) .eyebrow { color:#79aecd }
+html:not(.light-theme) .intro,
+html:not(.light-theme) .utility-intro,
+html:not(.light-theme) .share-help,
+html:not(.light-theme) .welcome-lead,
+html:not(.light-theme) .manual-lead { color:#a4a4aa }
+html:not(.light-theme) .take-counter,
+html:not(.light-theme) .timer-card,
+html:not(.light-theme) .control-panel,
+html:not(.light-theme) .history-panel,
+html:not(.light-theme) .daw-sync-panel,
+html:not(.light-theme) .midi-map-panel,
+html:not(.light-theme) .share-panel,
+html:not(.light-theme) .manual-section {
+  border-color:#36373b;
+  background:linear-gradient(150deg,#232427,#191a1c 84%);
+  box-shadow:0 14px 38px #00000055,0 1px 2px #ffffff08
+}
+html:not(.light-theme) .control-panel { background:linear-gradient(150deg,#202124,#18191b 88%) }
+html:not(.light-theme) .take-counter { border-color:#3a3b3f;background:linear-gradient(145deg,#26272a,#1c1d20) }
+html:not(.light-theme) .take-counter .eyebrow,
+html:not(.light-theme) .timer-topline { color:#a2a2a8 }
+html:not(.light-theme) .take-number-line { text-shadow:0 0 24px #00000055 }
+html:not(.light-theme) .timecode { color:#f0f0f2;text-shadow:0 0 22px #00000066 }
+html:not(.light-theme) .live-label { border-color:#414246;background:#222326;color:#a7a7ac }
+html:not(.light-theme) .timer-card.is-recording,
+html:not(.light-theme) .history-panel.is-recording {
+  border-color:#80343d;
+  background:linear-gradient(145deg,#24191b,#191a1c 78%);
+  box-shadow:0 0 30px #ef394026,inset 0 0 24px #a42e3410
+}
+html:not(.light-theme) .button:not(.button-record),
+html:not(.light-theme) .button-marker,
+html:not(.light-theme) .topbar-tool-button,
+html:not(.light-theme) .manual-button,
+html:not(.light-theme) .mode-toggle-button,
+html:not(.light-theme) .theme-toggle,
+html:not(.light-theme) .share-button,
+html:not(.light-theme) .log-toggle,
+html:not(.light-theme) .midi-map-button,
+html:not(.light-theme) .midi-close-button,
+html:not(.light-theme) .midi-learn-button,
+html:not(.light-theme) .second-half-start-editor button,
+html:not(.light-theme) .beta-utility-button,
+html:not(.light-theme) .beta-close-button {
+  border-color:#45464a;
+  background:#242528;
+  color:#dedee1;
+  box-shadow:0 2px 6px #00000038,inset 0 1px #ffffff08
+}
+html:not(.light-theme) .button:not(.button-record):hover,
+html:not(.light-theme) .topbar-tool-button:hover,
+html:not(.light-theme) .manual-button:hover,
+html:not(.light-theme) .mode-toggle-button:hover,
+html:not(.light-theme) .theme-toggle:hover,
+html:not(.light-theme) .share-button:hover,
+html:not(.light-theme) .log-toggle:hover,
+html:not(.light-theme) .midi-map-button:hover,
+html:not(.light-theme) .midi-learn-button:hover,
+html:not(.light-theme) .second-half-start-editor button:hover {
+  border-color:#6b6c71;
+  background:#2b2c30;
+  color:#f5f5f6;
+  box-shadow:0 6px 18px #00000055,0 0 12px #ffffff0b
+}
+html:not(.light-theme) .button-record,
+html:not(.light-theme) .button-record:hover,
+html:not(.light-theme) .button-record[aria-pressed="true"] {
+  border-color:#9b3842;background:#321f22;color:#ffb6ba
+}
+html:not(.light-theme) .button-stop { border-color:#45464a;background:#242528;color:#dedee1 }
+html:not(.light-theme) .button-stop.is-stop-holding { border-color:#ffe05a;background:#493d18;color:#fff7cf }
+html:not(.light-theme) .history-columns,
+html:not(.light-theme) .history-footer { border-color:#343539;color:#929298 }
+html:not(.light-theme) .marker-row { border-color:#303135 }
+html:not(.light-theme) .marker-name { color:#dedee1 }
+html:not(.light-theme) .marker-time { color:#c2c2c7 }
+html:not(.light-theme) .marker-row:nth-child(even) { background:#ffffff03 }
+html:not(.light-theme) .marker-row[data-type="False take"] { background:#2b2022 }
+html:not(.light-theme) .marker-row[data-type="Noise"] { background:#25222a }
+html:not(.light-theme) .tools-menu { border-color:#3a3b3f;background:#1c1d20;box-shadow:0 14px 34px #0009 }
+html:not(.light-theme) .sync-connection-indicator,
+html:not(.light-theme) .sysex-status-indicator,
+html:not(.light-theme) .sync-readouts p,
+html:not(.light-theme) .sync-readouts label,
+html:not(.light-theme) .sync-setup-notes,
+html:not(.light-theme) .midi-learn-row,
+html:not(.light-theme) .share-option,
+html:not(.light-theme) .second-half-start-editor,
+html:not(.light-theme) .welcome-features li,
+html:not(.light-theme) .beta-status-card,
+html:not(.light-theme) .beta-compat-card,
+html:not(.light-theme) .beta-event-log {
+  border-color:#36373b;background:#1d1e21;color:#a9a9af
+}
+html:not(.light-theme) input:not([type="checkbox"]),
+html:not(.light-theme) select,
+html:not(.light-theme) textarea,
+html:not(.light-theme) .second-half-start-editor input {
+  border-color:#44454a;background:#17181a;color:#e8e8eb
+}
+html:not(.light-theme) input::placeholder { color:#77777e }
+html:not(.light-theme) .second-half-start-copy strong,
+html:not(.light-theme) .welcome-features strong { color:#e1e1e4 }
+html:not(.light-theme) .second-half-start-copy span,
+html:not(.light-theme) .welcome-dismiss,
+html:not(.light-theme) .welcome-footnote { color:#99999f }
+html:not(.light-theme) .welcome-dialog,
+html:not(.light-theme) .beta-panel {
+  border-color:#3c3d41;background:#1b1c1f;color:#ececef;
+  box-shadow:0 24px 80px #000b,0 0 30px #00000055
+}
+html:not(.light-theme) .welcome-card h2,
+html:not(.light-theme) .beta-panel-heading h2 { color:#f0f0f2 }
+html:not(.light-theme) .beta-panel-heading { border-color:#343539;background:linear-gradient(120deg,#252629,#1b1c1f) }
+html:not(.light-theme) .beta-version-strip,
+html:not(.light-theme) .beta-doc-section,
+html:not(.light-theme) .beta-panel-footer { border-color:#343539;background:#202124 }
+html:not(.light-theme) .beta-status-card strong,
+html:not(.light-theme) .beta-version-strip strong { color:#e0e0e3 }
+html:not(.light-theme) .beta-doc-section p,
+html:not(.light-theme) .beta-doc-section li,
+html:not(.light-theme) .beta-compat-card p,
+html:not(.light-theme) .beta-log-heading p,
+html:not(.light-theme) .beta-privacy-note,
+html:not(.light-theme) .manual-shell .manual-section p,
+html:not(.light-theme) .manual-shell .manual-section li { color:#a8a8ae }
+html:not(.light-theme) .toast { border-color:#3c3d41;background:#222326;color:#e6e6e9;box-shadow:0 12px 30px #0009 }
+
