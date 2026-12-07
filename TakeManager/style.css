@@ -3602,4 +3602,16 @@ html.light-theme .history-panel.is-recording { background:linear-gradient(150deg
 html.light-theme .marker-row:nth-child(even) { background:#e6ded2 }
 html.light-theme .marker-row[data-type="False take"] { background:#eee0d8 }
 html.light-theme .marker-row[data-type="Noise"] { background:#e9e1e3 }
+/* One shared flat fill keeps the three tracker readouts visually identical. */
+html.light-theme {
+  --tracker-panel-fill:#f3eee6
+}
+html.light-theme .timer-card,
+html.light-theme .timer-card.is-recording,
+html.light-theme .take-counter,
+html.light-theme .history-panel,
+html.light-theme .history-panel.is-recording {
+  background:var(--tracker-panel-fill);
+  background-image:none
+}
 
