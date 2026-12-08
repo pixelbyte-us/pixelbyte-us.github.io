@@ -12,6 +12,12 @@ const timecodeRate = document.querySelector("#timecode-rate");
 const timerCard = document.querySelector("#timer-card");
 const historyPanel = document.querySelector("#history-panel");
 const markerList = document.querySelector("#marker-list");
+const sessionStartEditor = document.querySelector("#session-start-time-editor");
+const sessionStartTimecodeInput = document.querySelector("#session-start-timecode");
+const sessionStartTimecodeHint = document.querySelector("#session-start-time-hint");
+const sessionStartTimecodeError = document.querySelector("#session-start-time-error");
+const sessionStartApplyButton = document.querySelector("#session-start-apply");
+const sessionStartClearButton = document.querySelector("#session-start-clear");
 const emptyState = document.querySelector("#empty-state");
 const markerLogs = { recording: [], concert: [] };
 const manualTimecodeSegments = new Map();
@@ -120,6 +126,8 @@ let dawMidiAccessAttempted = false;
 let dawInputDisconnected = false;
 let hasLoggedFirstTimecode = false;
 let localSessionFrameRate = null;
+let sessionStartFrame = null;
+let sessionStartTimecode = "";
 let screenWakeLock = null;
 let screenWakeLockRequest = null;
 let screenWakeLockState = "idle";
@@ -279,46 +287,143 @@ function getManualSegmentPosition(segment, elapsedMs = getElapsedTime()) {
   };
 }
 
-function getCurrentManualTimecodePosition() {
-  if (activeDawInput || currentManualSegmentId === null) return null;
-  return getManualSegmentPosition(manualTimecodeSegments.get(currentManualSegmentId));
+function getSessionStartPosition(elapsedMs, rate = getLocalSessionFrameRate()) {
+  if (sessionStartFrame === null) return null;
+  const frameIndex = sessionStartFrame + Math.floor(Math.max(0, elapsedMs) * rate.fps / 1000);
+  return { milliseconds: frameIndex * 1000 / rate.fps, frameIndex, timecode: frameIndexToTimecode(frameIndex, rate), rate };
 }
 
-function applyManualSegmentTimecode(segment) {
+function getMarkerManualPosition(marker) {
+  if (marker.clockSource === "daw") return null;
+  const elapsedMs = marker.sessionElapsedMs ?? marker.elapsedMs;
+  const segment = marker.timeSegmentId === null ? null : manualTimecodeSegments.get(marker.timeSegmentId);
+  if (segment && segment.startFrame !== null && segment.startElapsedMs !== null) {
+    return getManualSegmentPosition(segment, elapsedMs);
+  }
+  return getSessionStartPosition(elapsedMs);
+}
+
+function setMarkerManualPosition(marker, position) {
+  if (!position) {
+    marker.elapsedMs = marker.sessionElapsedMs ?? marker.elapsedMs;
+    marker.timelineFrame = null;
+    marker.timecode = null;
+    marker.frameRate = null;
+    marker.frameRateCode = null;
+    marker.frameRateId = null;
+    marker.dropFrame = false;
+    marker.clockSource = "local";
+    marker.segmentElapsedMs = null;
+    return;
+  }
+  marker.elapsedMs = position.milliseconds;
+  marker.timelineFrame = position.frameIndex;
+  marker.timecode = position.timecode;
+  marker.frameRate = position.rate.label;
+  marker.frameRateCode = position.rate.code;
+  marker.frameRateId = position.rate.id;
+  marker.dropFrame = position.rate.dropFrame;
+  marker.clockSource = "manual";
+  const segment = marker.timeSegmentId === null ? null : manualTimecodeSegments.get(marker.timeSegmentId);
+  marker.segmentElapsedMs = segment?.startElapsedMs !== null && segment
+    ? Math.max(0, (marker.sessionElapsedMs ?? 0) - segment.startElapsedMs)
+    : null;
+}
+
+function getCurrentManualTimecodePosition(elapsedMs = getElapsedTime()) {
+  if (activeDawInput) return null;
+  const segment = currentManualSegmentId === null ? null : manualTimecodeSegments.get(currentManualSegmentId);
+  if (segment && segment.startFrame !== null && segment.startElapsedMs !== null) {
+    return getManualSegmentPosition(segment, elapsedMs);
+  }
+  return getSessionStartPosition(elapsedMs);
+}
+
+function recalculateManualTimecodes() {
   const allMarkers = [...markerLogs.concert, ...markerLogs.recording];
   for (const marker of allMarkers) {
-    if (marker.timeSegmentId !== segment.markerId) continue;
-    if (segment.startFrame === null || segment.startElapsedMs === null) {
-      marker.elapsedMs = marker.sessionElapsedMs ?? marker.elapsedMs;
-      marker.timelineFrame = null;
-      marker.timecode = null;
-      marker.frameRate = null;
-      marker.frameRateCode = null;
-      marker.frameRateId = null;
-      marker.dropFrame = false;
-      marker.clockSource = "local";
-      marker.segmentElapsedMs = Math.max(0, (marker.sessionElapsedMs ?? 0) - (segment.startElapsedMs ?? 0));
-      continue;
-    }
-
-    const elapsedMs = marker.sessionElapsedMs ?? segment.startElapsedMs;
-    marker.segmentElapsedMs = Math.max(0, elapsedMs - segment.startElapsedMs);
-    const position = getManualSegmentPosition(segment, elapsedMs);
-    marker.elapsedMs = position.milliseconds;
-    marker.timelineFrame = position.frameIndex;
-    marker.timecode = position.timecode;
-    marker.frameRate = position.rate.label;
-    marker.frameRateCode = position.rate.code;
-    marker.frameRateId = position.rate.id;
-    marker.dropFrame = position.rate.dropFrame;
-    marker.clockSource = "manual";
+    if (marker.clockSource === "daw") continue;
+    setMarkerManualPosition(marker, getMarkerManualPosition(marker));
   }
-
   recalculateConcertMarkers();
   recalculateRecordingMarkers();
   renderActiveMarkerLog();
   updateDisplay();
   scheduleSessionBackup();
+  if (!sharePanel.hidden) updateSequoiaSizeEstimate();
+}
+
+function applyManualSegmentTimecode(segment) {
+  if (segment) recalculateManualTimecodes();
+}
+
+function shiftManualSegmentAnchors(deltaMilliseconds) {
+  const shifts = [];
+  for (const segment of manualTimecodeSegments.values()) {
+    if (segment.startFrame === null) continue;
+    const shiftFrames = Math.round(deltaMilliseconds * segment.rate.fps / 1000);
+    if (segment.startFrame + shiftFrames < 0) return false;
+    shifts.push({ segment, startFrame: segment.startFrame + shiftFrames });
+  }
+  for (const { segment, startFrame } of shifts) {
+    segment.startFrame = startFrame;
+    segment.startTimecode = frameIndexToTimecode(startFrame, segment.rate);
+  }
+  return true;
+}
+
+function saveSessionStartTimecode() {
+  const rate = getLocalSessionFrameRate();
+  try {
+    sessionStartTimecodeInput.value = normalizeManualTimecode(sessionStartTimecodeInput.value, rate);
+    const nextFrame = parseManualTimecode(sessionStartTimecodeInput.value, rate);
+    const previousFrame = sessionStartFrame ?? 0;
+    const deltaMilliseconds = (nextFrame - previousFrame) * 1000 / rate.fps;
+    if (!shiftManualSegmentAnchors(deltaMilliseconds)) {
+      throw new Error("This shift would move an intermission start before 00:00:00:00. Adjust that offset first.");
+    }
+    sessionStartFrame = nextFrame;
+    sessionStartTimecode = frameIndexToTimecode(nextFrame, rate);
+    sessionStartTimecodeError.hidden = true;
+    sessionStartTimecodeError.textContent = "";
+    recalculateManualTimecodes();
+    logDiagnosticEvent("Clock Anchor", `Session start set to ${sessionStartTimecode} (${rate.label}); intermission offsets shifted with it.`);
+    showToast("Session start applied to free-run markers and intermission offsets");
+  } catch (error) {
+    sessionStartTimecodeError.textContent = error.message;
+    sessionStartTimecodeError.hidden = false;
+    sessionStartTimecodeInput.focus();
+  }
+}
+
+function clearSessionStartTimecode() {
+  if (sessionStartFrame === null) return;
+  const rate = getLocalSessionFrameRate();
+  const deltaMilliseconds = -sessionStartFrame * 1000 / rate.fps;
+  if (!shiftManualSegmentAnchors(deltaMilliseconds)) {
+    sessionStartTimecodeError.textContent = "This shift would move an intermission start before 00:00:00:00. Adjust that offset first.";
+    sessionStartTimecodeError.hidden = false;
+    return;
+  }
+  sessionStartFrame = null;
+  sessionStartTimecode = "";
+  sessionStartTimecodeError.hidden = true;
+  recalculateManualTimecodes();
+  showToast("Session start cleared; all offsets shifted back");
+  logDiagnosticEvent("Clock Anchor", "Session start offset cleared; intermission anchors shifted back.");
+}
+
+function updateSessionStartTimeEditor() {
+  const visible = hasStarted && !isRecording && !activeDawInput;
+  sessionStartEditor.hidden = !visible;
+  if (!visible) return;
+  const rate = getLocalSessionFrameRate();
+  if (document.activeElement !== sessionStartTimecodeInput) sessionStartTimecodeInput.value = sessionStartTimecode;
+  sessionStartTimecodeHint.textContent = sessionStartTimecode
+    ? `Applied: ${sessionStartTimecode} · shifts free-run markers and intermission offsets · ${rate.label}`
+    : `Optional · default 00:00:00:00 · shifts free-run markers and intermission offsets · ${rate.label}`;
+  sessionStartApplyButton.textContent = sessionStartFrame === null ? "Set Start" : "Apply Shift";
+  sessionStartClearButton.hidden = sessionStartFrame === null;
 }
 
 // Local free-run uses the same HH:MM:SS:FF shape as DAW and offset timecode.
@@ -869,6 +974,7 @@ function updateDisplay() {
   statusText.textContent = isRecording ? "RECORDING" : hasStarted ? "STOPPED" : "READY";
   liveLabel.textContent = isRecording ? "● REC" : hasStarted ? "PAUSED" : "STANDBY";
   historyState.textContent = isRecording ? "RECORDING" : hasStarted ? "SESSION PAUSED" : "WAITING FOR RECORD";
+  updateSessionStartTimeEditor();
   void syncScreenWakeLock();
 }
 
@@ -909,16 +1015,8 @@ function removeManualTimecodeSegment(markerId) {
   if (!manualTimecodeSegments.has(markerId)) return;
   for (const marker of [...markerLogs.concert, ...markerLogs.recording]) {
     if (marker.timeSegmentId !== markerId) continue;
-    marker.elapsedMs = marker.sessionElapsedMs ?? marker.elapsedMs;
-    marker.timelineFrame = null;
-    marker.timecode = null;
-    marker.frameRate = null;
-    marker.frameRateCode = null;
-    marker.frameRateId = null;
-    marker.dropFrame = false;
-    marker.clockSource = "local";
     marker.timeSegmentId = null;
-    marker.segmentElapsedMs = null;
+    setMarkerManualPosition(marker, getMarkerManualPosition(marker));
   }
   manualTimecodeSegments.delete(markerId);
   if (pendingManualSegmentId === markerId) pendingManualSegmentId = null;
@@ -1068,7 +1166,7 @@ function addMarker(type, symbol, takeLabel = getCurrentMarkerLabel()) {
   const activeSegment = !activeDawInput && currentManualSegmentId !== null
     ? manualTimecodeSegments.get(currentManualSegmentId)
     : null;
-  const manualPosition = activeSegment ? getManualSegmentPosition(activeSegment, localElapsedMs) : null;
+  const manualPosition = activeDawInput ? null : getCurrentManualTimecodePosition(localElapsedMs);
   const clockPosition = dawPosition || manualPosition;
   // Each mode owns a separate history, but both use the same timecode clock.
   const marker = {
@@ -1382,6 +1480,8 @@ function saveSessionBackup() {
     markerLogs,
     nextMarkerId,
     localSessionFrameRateId: localSessionFrameRate?.id ?? null,
+    sessionStartFrame,
+    sessionStartTimecode,
     manualSegments: [...manualTimecodeSegments.values()].map((segment) => ({
       ...segment,
       rateId: segment.rate?.id ?? null,
@@ -1443,6 +1543,8 @@ function restoreSessionBackup() {
     });
   }
   localSessionFrameRate = rateById(backup.localSessionFrameRateId);
+  sessionStartFrame = Number.isFinite(backup.sessionStartFrame) ? backup.sessionStartFrame : null;
+  sessionStartTimecode = typeof backup.sessionStartTimecode === "string" ? backup.sessionStartTimecode : "";
   currentManualSegmentId = Number.isFinite(backup.currentManualSegmentId) ? backup.currentManualSegmentId : null;
   pendingManualSegmentId = Number.isFinite(backup.pendingManualSegmentId) ? backup.pendingManualSegmentId : null;
   const markerIds = [...markerLogs.recording, ...markerLogs.concert].map((marker) => marker.id);
@@ -1599,7 +1701,7 @@ function getDiagnosticSnapshot() {
     ? latestDawPosition === null ? "DAW selected · waiting for timecode" : `DAW MTC · ${detectedMtcRate?.label || "rate unknown"} · ${driftReport}`
     : `${activeSegment?.startFrame != null ? `Manual anchor · ${activeSegment.rate.label}` : "Free-run"} · performance.now monotonic · external DAW drift unmeasured · screen wake lock ${screenWakeLockState}`;
   return [
-    "Take Tracker · Beta 1 · Diagnostics",
+    "Take Tracker · Beta 1.3 · Diagnostics",
     `Browser: ${environment.browser}`,
     `Platform: ${environment.platform}`,
     `Secure context: ${environment.secure ? "yes" : "no"}`,
@@ -1710,6 +1812,8 @@ function resetSession() {
   concertPieceNumber = 0;
   concertMovementNumber = 0;
   manualTimecodeSegments.clear();
+  sessionStartFrame = null;
+  sessionStartTimecode = "";
   localSessionFrameRate = null;
   currentManualSegmentId = null;
   pendingManualSegmentId = null;
@@ -2771,6 +2875,15 @@ document.querySelector("#piece-button").addEventListener("click", markNewPiece);
 document.querySelector("#movement-button").addEventListener("click", markMovement);
 document.querySelector("#intermission-button").addEventListener("click", markIntermission);
 document.querySelector("#noise-button").addEventListener("click", markNoise);
+sessionStartTimecodeInput.addEventListener("input", () => {
+  const cursor = sessionStartTimecodeInput.selectionStart ?? sessionStartTimecodeInput.value.length;
+  const digitsBeforeCursor = countTimecodeDigits(sessionStartTimecodeInput.value.slice(0, cursor));
+  sessionStartTimecodeInput.value = formatManualTimecodeWhileTyping(sessionStartTimecodeInput.value, getLocalSessionFrameRate());
+  const nextCursor = caretAfterTimecodeDigits(sessionStartTimecodeInput.value, digitsBeforeCursor);
+  sessionStartTimecodeInput.setSelectionRange(nextCursor, nextCursor);
+});
+sessionStartApplyButton.addEventListener("click", saveSessionStartTimecode);
+sessionStartClearButton.addEventListener("click", clearSessionStartTimecode);
 logToggle.addEventListener("click", toggleHistory);
 
 document.querySelector("#reset-button").addEventListener("click", () => {

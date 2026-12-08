@@ -3674,9 +3674,23 @@ html.light-theme .timecode-rate { color:#837665 }
 }
 .history-time-format span { opacity:.72 }
 html.light-theme .history-time-format { color:#837665 }
+.session-start-time-editor { margin:0 22px 10px }
+.session-start-time-editor[hidden] { display:none }
 @media(max-width:380px) {
   .timecode-rate { font-size:7px }
   .timer-topline { gap:5px }
   .history-time-format { font-size:7px }
+}
+@media(max-width:560px) {
+  .session-start-time-editor { margin:0 14px 8px }
+}
+@media(min-width:561px) and (max-width:680px) {
+  .session-start-time-editor {
+    grid-template-columns:minmax(0,1fr) auto;
+    margin:0 14px 8px
+  }
+  .session-start-time-editor .second-half-start-copy,
+  .session-start-time-editor input,
+  .session-start-time-editor .second-half-start-error { grid-column:1 / -1 }
 }
 

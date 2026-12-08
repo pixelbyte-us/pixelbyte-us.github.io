@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#141517">
   <title>Take Tracker Manual</title>
   <script>try{const saved=document.cookie.split("; ").find(item=>item.startsWith("takeTrackerTheme="))?.split("=")[1]||localStorage.getItem("takeTrackerTheme");if(saved==="light"){document.documentElement.classList.add("light-theme");document.querySelector('meta[name="theme-color"]').content="#eee8df"}}catch{}</script>
-  <link rel="stylesheet" href="./style.css?v=58">
+  <link rel="stylesheet" href="./style.css?v=61">
   <style>
     .manual-shell {
       width:min(900px,calc(100% - 36px));
@@ -98,6 +98,7 @@
         <p>With DAW sync active, the tracker follows the DAW and waits for fresh MTC after Play before accepting another marker. In free-run mode, <strong>Intermission</strong> adds a marker without opening a dialog or interrupting the workflow.</p>
         <p>After you stop, a <strong>Second Half Start Timecode</strong> editor appears under that Intermission in Marker History. Enter the second-half start and choose <strong>Set Start</strong>. When you resume Record, later markers use that timecode plus elapsed time from the restart.</p>
         <p>You can revise the timecode after the concert. <strong>Apply Offset</strong> recalculates only markers in that second-half segment. The editor appears only for free-run Live Concert intermissions, and it is never exported as a marker.</p>
+        <p>For an incorrect DAW timeline start while using free-run, stop the session and use the <strong>Session Start Timecode</strong> editor at the top of Marker History. Enter the timecode at the first Record press, then choose <strong>Set Start</strong> or <strong>Apply Shift</strong>. This moves all free-run markers in both mode logs by the same amount and shifts every saved intermission start too, preserving the timing between segments. <strong>Clear</strong> reverses the session-start shift. DAW-synced markers keep their received timecode.</p>
         <p>The timecode field inserts separators as you type and accepts pasted <code>HHMMSSFF</code> digits or separated fields. It adds the semicolon for drop-frame timecode. Short fields are padded with zeroes; missing trailing fields become <code>00</code>. For example, <code>1:2:3</code> becomes <code>01:02:03:00</code>. Correct any values outside the selected rate’s range.</p>
         <p>The second half uses the same frame rate as the session. It inherits the rate chosen in Tools → DAW Timecode Sync, or the existing 25 fps fallback when no override is selected. There is no separate second-half frame-rate control.</p>
         <h3>Recording Session</h3>
