@@ -561,6 +561,27 @@ h2 {
   background:#142438;
   color:#fff
 }
+.tools-menu-setting {
+  display:grid;
+  gap:6px;
+  padding:8px 10px 10px;
+  border:1px solid #26394f;
+  border-radius:6px;
+  color:#c6d2e1;
+  font-size:11px;
+  font-weight:700
+}
+.tools-menu-setting select {
+  width:100%;
+  min-height:34px;
+  padding:0 8px;
+  border:1px solid #44454a;
+  border-radius:5px;
+  background:#17181a;
+  color:#e8e8eb;
+  font:inherit
+}
+.tools-menu-setting small { color:#929aa5;font-size:10px;font-weight:500;line-height:1.4 }
 .daw-sync-panel {
   margin:12px 0 0;
   padding:20px 22px;
@@ -2486,6 +2507,9 @@ html.light-theme .marker-delete-button:hover { border-color:#c65a66;background:#
 html.light-theme .empty-state { color:#73869a }
 html.light-theme .empty-glyph { color:#7194b1 }
 html.light-theme .tools-menu { border-color:#c3d0dc;background:#f5f8fb;box-shadow:0 14px 34px #34536d20 }
+html.light-theme .tools-menu-setting { border-color:#d1c4b2;background:#f4eee5;color:#4d4236 }
+html.light-theme .tools-menu-setting select { border-color:#c6b8a5;background:#faf7f1;color:#443b33 }
+html.light-theme .tools-menu-setting small { color:#796e61 }
 html.light-theme .sync-connection-indicator,
 html.light-theme .sync-readouts p,
 html.light-theme .sync-readouts label,
@@ -3246,6 +3270,9 @@ html:not(.light-theme) .marker-row:nth-child(even) { background:#ffffff03 }
 html:not(.light-theme) .marker-row[data-type="False take"] { background:#2b2022 }
 html:not(.light-theme) .marker-row[data-type="Noise"] { background:#25222a }
 html:not(.light-theme) .tools-menu { border-color:#3a3b3f;background:#1c1d20;box-shadow:0 14px 34px #0009 }
+html:not(.light-theme) .tools-menu-setting { border-color:#36373b;background:#1d1e21;color:#c1c1c7 }
+html:not(.light-theme) .tools-menu-setting select { border-color:#44454a;background:#17181a;color:#e8e8eb }
+html:not(.light-theme) .tools-menu-setting small { color:#93939a }
 html:not(.light-theme) .sync-connection-indicator,
 html:not(.light-theme) .sysex-status-indicator,
 html:not(.light-theme) .sync-readouts p,

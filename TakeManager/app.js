@@ -46,6 +46,7 @@ const midiMapButton = document.querySelector("#midi-map-button");
 const midiMapPanel = document.querySelector("#midi-map-panel");
 const toolsMenuButton = document.querySelector("#tools-menu-button");
 const toolsMenu = document.querySelector("#tools-menu");
+const freeRunFrameRateSelect = document.querySelector("#free-run-frame-rate");
 const dawSyncButton = document.querySelector("#daw-sync-button");
 const dawSyncPanel = document.querySelector("#daw-sync-panel");
 const dawMidiInputSelect = document.querySelector("#daw-midi-input");
@@ -196,6 +197,11 @@ const FRAME_RATES = Object.freeze({
 });
 
 const MTC_FRAME_RATES = [FRAME_RATES["24"], FRAME_RATES["25"], FRAME_RATES["29.97df"], FRAME_RATES["30"]];
+const FREE_RUN_FRAME_RATE_KEY = "takeTrackerFreeRunFrameRate";
+try {
+  const savedFreeRunRate = localStorage.getItem(FREE_RUN_FRAME_RATE_KEY);
+  if (FRAME_RATES[savedFreeRunRate]) freeRunFrameRateSelect.value = savedFreeRunRate;
+} catch { /* The 25 fps default remains available when browser storage is blocked. */ }
 
 // Some local-file and private browsing modes block storage. MIDI should still
 // work for the open page even if the browser cannot remember its mappings.
@@ -268,11 +274,13 @@ function getElapsedTime() {
   return elapsedBeforeRun + (performance.now() - runStartedAt);
 }
 
-// Free-run intermission segments reuse one session frame rate. If the operator
-// has not set an override, use the app's existing 25 fps export default.
+// Free-run segments share the configured rate, latched on the first Record.
+function getConfiguredFreeRunFrameRate() {
+  return FRAME_RATES[freeRunFrameRateSelect?.value] || FRAME_RATES["25"];
+}
+
 function getLocalSessionFrameRate() {
-  if (!localSessionFrameRate) localSessionFrameRate = selectedFrameRate() || FRAME_RATES["25"];
-  return localSessionFrameRate;
+  return localSessionFrameRate || getConfiguredFreeRunFrameRate();
 }
 
 function getManualSegmentPosition(segment, elapsedMs = getElapsedTime()) {
@@ -955,7 +963,7 @@ function updateDisplay() {
   const activeTimecodePosition = activeDawInput && latestDawPosition !== null
     ? getDawPosition()
     : manualPosition;
-  const displayRate = activeTimecodePosition?.rate || localSessionFrameRate || selectedFrameRate() || FRAME_RATES["25"];
+  const displayRate = activeTimecodePosition?.rate || localSessionFrameRate || getConfiguredFreeRunFrameRate();
   setClockReadout(activeTimecodePosition?.timecode || formatElapsedTimecode(getElapsedTime(), displayRate));
   updateTimecodeRateLabel(displayRate);
   takeNumberDisplay.textContent = sessionMode === "concert"
@@ -990,7 +998,7 @@ function toggleRecording() {
     isRecording = false;
     renderActiveMarkerLog();
   } else {
-    if (!localSessionFrameRate) localSessionFrameRate = selectedFrameRate() || FRAME_RATES["25"];
+    if (!localSessionFrameRate) localSessionFrameRate = getConfiguredFreeRunFrameRate();
     startPendingManualSegment();
     hasStarted = true;
     runStartedAt = performance.now();
@@ -1224,7 +1232,7 @@ function createMarkerRow(marker) {
 
   const markerTime = document.createElement("time");
   markerTime.className = "marker-time";
-  const markerRate = rateById(marker.frameRateId) || localSessionFrameRate || selectedFrameRate() || FRAME_RATES["25"];
+  const markerRate = rateById(marker.frameRateId) || localSessionFrameRate || getConfiguredFreeRunFrameRate();
   markerTime.textContent = marker.timecode || formatElapsedTimecode(marker.elapsedMs, markerRate);
   markerTime.dateTime = markerTime.textContent;
 
@@ -1714,7 +1722,7 @@ function getDiagnosticSnapshot() {
     `MMC / SysEx: ${sysexState}`,
     `Marker clock: ${clockState}`,
     `Largest recent display refresh gap: ${clockRefreshGaps.length ? `${Math.round(Math.max(...clockRefreshGaps))} ms` : "not sampled"} (display responsiveness only; not clock drift)`,
-    `Frame-rate setting: ${activeSegment?.rate.label || localSessionFrameRate?.label || selectedFrameRate()?.label || "25 fps MIDI export fallback"}`,
+    `Frame-rate setting: ${activeSegment?.rate.label || localSessionFrameRate?.label || (activeDawInput ? selectedFrameRate()?.label : getConfiguredFreeRunFrameRate().label) || "25 fps default"}`,
     "Privacy: marker names, marker history, MIDI device names, and device identifiers are excluded.",
     "Recent technical events:",
     ...(diagnosticEvents.length ? diagnosticEvents.slice(0, 30).slice().reverse().map((event) => `${event.time} [${event.category}] ${event.message}`) : ["None"])
@@ -1784,7 +1792,7 @@ function updateDiagnostics() {
     : `${activeSegment?.startFrame != null ? "Manual anchor" : "Free-run"} · monotonic · UI gap ${refreshGap} ms · ${wakeLabel} · DAW drift unmeasured`;
   const driftWarning = lastMtcDriftEstimate?.runId === mtcDriftRunId && lastMtcDriftEstimate?.rateId === currentRateId && Math.abs(lastMtcDriftEstimate.projectedFrames) > 1.5;
   setDiagnostic("clock", activeDawInput ? latestDawPosition === null || dawNeedsRelock ? "waiting" : timecodeState === "lost" ? "lost" : driftWarning ? "warning" : "connected" : localClockState, clockLabel);
-  const exportRate = activeSegment?.rate.label || localSessionFrameRate?.label || selectedFrameRate()?.label || "25 fps default";
+  const exportRate = activeSegment?.rate.label || localSessionFrameRate?.label || (activeDawInput ? selectedFrameRate()?.label : getConfiguredFreeRunFrameRate().label) || "25 fps default";
   setDiagnostic("export", "ready", `Pro Tools SMPTE ${exportRate} · REAPER MIDI 120 BPM / 960 PPQ · REAPER CSV ${exportRate}`);
 
   const browserSummary = document.querySelector("#diag-browser-compat");
@@ -2013,7 +2021,7 @@ function getExportTimeline(rate) {
 function getExportFrameRate() {
   const savedMarker = markerLogs[sessionMode].find((marker) => marker.frameRateId || marker.frameRateCode != null);
   const savedMarkerRate = rateById(savedMarker?.frameRateId) || rateFromCode(savedMarker?.frameRateCode);
-  return selectedFrameRate() || savedMarkerRate || { fps: 25, code: 1, nominal: 25, dropFrame: false };
+  return savedMarkerRate || localSessionFrameRate || (activeDawInput ? selectedFrameRate() : getConfiguredFreeRunFrameRate()) || FRAME_RATES["25"];
 }
 
 function midiTrackChunk(trackBytes) {
@@ -2741,6 +2749,18 @@ dawFrameRateOverride.addEventListener("change", () => {
     updateDisplay();
     renderActiveMarkerLog();
   }
+});
+freeRunFrameRateSelect.addEventListener("change", () => {
+  const rate = getConfiguredFreeRunFrameRate();
+  try { localStorage.setItem(FREE_RUN_FRAME_RATE_KEY, rate.id); } catch { /* The current selection remains usable until the page closes. */ }
+  if (localSessionFrameRate) {
+    showToast(`Rate locked at ${localSessionFrameRate.label}; reset to use ${rate.label}`);
+  } else {
+    updateDisplay();
+    showToast(`Free-run frame rate set to ${rate.label}`);
+  }
+  closeToolsMenu();
+  updateDiagnostics();
 });
 dawFrameOffset.addEventListener("input", () => {
   dawMarkerOffsetFrames = Math.max(-100, Math.min(100, Math.trunc(Number(dawFrameOffset.value) || 0)));
