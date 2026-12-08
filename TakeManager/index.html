@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#141517">
   <title>Take Tracker — Beta 1</title>
   <script>try{const saved=document.cookie.split("; ").find(item=>item.startsWith("takeTrackerTheme="))?.split("=")[1]||localStorage.getItem("takeTrackerTheme");if(saved==="light")document.documentElement.classList.add("light-theme")}catch{}</script>
-  <link rel="stylesheet" href="./style.css?v=50" type="text/css">
-  <script src="app.js?v=9" defer></script>
+  <link rel="stylesheet" href="./style.css?v=58" type="text/css">
+  <script src="app.js?v=18" defer></script>
 </head>
 <body class="live-concert-mode">
   <main class="app-shell">
@@ -16,8 +16,9 @@
       <div class="topbar-actions">
         <button class="mode-toggle-button" id="mode-toggle-button" type="button" aria-label="Switch to Recording Session mode">Live Concert</button>
         <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to light mode"><span class="theme-toggle-icon" aria-hidden="true">☼</span><span class="theme-toggle-label">Light Mode</span></button>
+        <button class="share-button" id="share-toggle-button" type="button" aria-expanded="false" aria-controls="share-panel">Share</button>
         <button class="topbar-tool-button" id="tools-menu-button" type="button" aria-expanded="false" aria-controls="tools-menu">Tools</button>
-        <a class="manual-button" href="./manual.html">Manual</a>
+        <a class="manual-button" href="./manual.html" target="_blank" rel="noopener">Manual</a>
         <p class="session-label"><span class="status-dot" id="status-dot"></span><span id="status-text">READY</span></p>
       </div>
     </header>
@@ -32,11 +33,11 @@
         <div><p class="eyebrow">OPTIONAL DAW INPUT</p><h2 id="daw-sync-title">DAW Timecode Sync</h2></div>
         <button class="midi-close-button" id="daw-sync-close" type="button" aria-label="Close DAW sync setup">×</button>
       </div>
-      <p class="utility-intro">The app listens for MTC timecode and MMC Play/Stop from your DAW. It sends no MIDI back. While synchronized, the DAW controls the running light and marker positions.</p>
+      <p class="utility-intro">The app listens for MTC timecode and, when available, MMC Play/Stop. REAPER uses MTC with Play/Stop inferred from movement. The app sends no MIDI back.</p>
       <div class="midi-connection-row daw-connection-row">
         <button class="button midi-connect-button" id="daw-midi-connect" type="button">Enable MIDI Access</button>
         <label class="midi-device-label" for="daw-source">DAW PROFILE</label>
-        <select id="daw-source" aria-label="Choose DAW and operating system"><option value="sequoia-windows">Sequoia (Windows)</option><option value="protools-windows">Pro Tools (Windows)</option><option value="protools-mac">Pro Tools (macOS)</option></select>
+        <select id="daw-source" aria-label="Choose DAW and operating system"><option value="sequoia-windows">Sequoia (Windows)</option><option value="protools-windows">Pro Tools (Windows)</option><option value="protools-mac">Pro Tools (macOS)</option><option value="reaper-windows">REAPER (Windows)</option><option value="reaper-mac">REAPER (macOS)</option></select>
         <label class="midi-device-label" for="daw-midi-input">MIDI INPUT</label>
         <select id="daw-midi-input" aria-label="DAW MIDI input"><option value="">Select DAW MIDI input</option></select>
       </div>
@@ -87,6 +88,24 @@
           <li>Open the app in a desktop browser with Web MIDI support, grant MIDI access, and select the IAC bus input. Allow System Exclusive access if you want MMC Play/Stop; if you deny it, MTC position still works and playback is inferred. Use HTTPS or localhost. Safari does not currently provide Web MIDI; Chrome or Edge is recommended.</li>
         </ol>
       </details>
+      <details class="sync-setup-notes" id="reaper-windows-setup-notes" hidden>
+        <summary>REAPER setup for Windows</summary>
+        <ol>
+          <li>Run REAPER and this page on the same Windows PC. Create a loopback MIDI port with <a href="https://www.tobias-erichsen.de/software/loopmidi.html" target="_blank" rel="noreferrer">loopMIDI</a> or Windows MIDI Services Basic Loopback. Select that port as the app’s input below.</li>
+          <li>In REAPER, enable the loopback output under Options → Preferences → Audio → MIDI Devices. Add a track, then choose Insert → SMPTE LTC/MTC Timecode Generator. Open the generated item’s Source properties, select <strong>Send MIDI (MTC)</strong>, and set its frame rate and start timecode to match the project. MIDI Clock/SPP is a different signal and does not replace MTC.</li>
+          <li>Route that track to the loopback with its track routing / MIDI hardware output. Set the generated media item’s length to cover the entire show, start it at the project start, and keep it playing with the session. MTC supplies position; this profile infers Play/Stop from moving timecode, so the MMC / SysEx light may stay amber.</li>
+          <li>Enable MIDI access, select the same loopback input, and keep this page in the foreground. Use HTTPS or localhost. REAPER’s transport remains one-way; this app sends no MIDI back. See the <a href="https://dlx.reaper.fm/userguide/html/" target="_blank" rel="noreferrer">Cockos REAPER User Guide, “Generating and Sending Timecode”</a>.</li>
+        </ol>
+      </details>
+      <details class="sync-setup-notes" id="reaper-mac-setup-notes" hidden>
+        <summary>REAPER setup for macOS</summary>
+        <ol>
+          <li>In Audio MIDI Setup → Window → Show MIDI Studio, open IAC Driver, enable <strong>Device is online</strong>, add a bus if needed, and Apply. Select the IAC bus as the app’s input below. See <a href="https://support.apple.com/en-am/guide/audio-midi-setup/ams1013/3.6/mac/27" target="_blank" rel="noreferrer">Apple’s IAC Driver instructions</a>.</li>
+          <li>In REAPER, enable the IAC bus under Options → Preferences → Audio → MIDI Devices. Add a track and choose Insert → SMPTE LTC/MTC Timecode Generator. In the generated item’s Source properties, select <strong>Send MIDI (MTC)</strong> and set the project’s matching frame rate and start timecode. MIDI Clock/SPP is a different signal and does not replace MTC.</li>
+          <li>Route the track to the IAC bus with its track routing / MIDI hardware output. Set the generated media item’s length to cover the entire show, start it at the project start, and keep it playing with the session. REAPER’s MTC provides position; Play/Stop is inferred from moving timecode, so the MMC / SysEx light may stay amber.</li>
+          <li>Enable MIDI access, select the same IAC input, and keep this page in the foreground. Use HTTPS or localhost. Safari does not expose Web MIDI; Chrome or Edge is recommended. The app sends no MIDI back. See the <a href="https://dlx.reaper.fm/userguide/html/" target="_blank" rel="noreferrer">Cockos REAPER User Guide, “Generating and Sending Timecode”</a>.</li>
+        </ol>
+      </details>
     </section>
 
     <section class="midi-map-panel" id="midi-map-panel" aria-labelledby="midi-map-title" hidden>
@@ -132,20 +151,21 @@
       <p class="share-mode-note" id="share-mode-note">Live Concert markers</p>
       <div class="share-actions">
         <div class="share-option"><p class="share-format">CSV marker list</p><button class="button share-action-button" id="share-csv-button" type="button">Share</button></div>
-        <div class="share-option"><p class="share-format">SMPTE MIDI markers · Pro Tools / REAPER</p><button class="button share-action-button" id="share-midi-button" type="button">Share</button></div>
+        <div class="share-option"><p class="share-format">REAPER Marker CSV · Merge Into Project</p><button class="button share-action-button" id="share-reaper-csv-button" type="button">Share</button></div>
+        <div class="share-option"><p class="share-format">REAPER MIDI · 120 BPM / 960 PPQ</p><button class="button share-action-button" id="share-reaper-midi-button" type="button">Share</button></div>
+        <div class="share-option"><p class="share-format">SMPTE MIDI Markers · Pro Tools</p><button class="button share-action-button" id="share-midi-button" type="button">Share</button></div>
         <div class="share-option sequoia-export-option">
-          <p class="share-format">Sequoia Audio Markers · WAV</p>
-          <label class="share-file-label" for="sequoia-audio-file">Recording WAV
-            <input id="sequoia-audio-file" type="file" accept=".wav,audio/wav">
-          </label>
-          <label class="share-file-label" for="sequoia-audio-start-timecode">WAV Start Timecode
-            <input id="sequoia-audio-start-timecode" type="text" value="00:00:00:00" placeholder="HH:MM:SS:FF or HH:MM:SS;FF">
-          </label>
+          <p class="share-format">Sequoia Silent Marker WAV</p>
           <button class="button share-action-button" id="share-sequoia-button" type="button">Share</button>
+          <div class="sequoia-audio-options">
+            <label for="sequoia-sample-rate">Sample Rate<select id="sequoia-sample-rate"><option value="44100">44.1 kHz</option><option value="48000">48 kHz</option><option value="88200">88.2 kHz</option><option value="96000" selected>96 kHz</option><option value="176400">176.4 kHz</option><option value="192000">192 kHz</option></select></label>
+            <label for="sequoia-bit-depth">Bit Depth<select id="sequoia-bit-depth"><option value="16">16-bit PCM</option><option value="24" selected>24-bit PCM</option><option value="32">32-bit PCM</option></select></label>
+          </div>
+          <p class="sequoia-size-estimate" id="sequoia-size-estimate" aria-live="polite">Mono PCM · estimated size follows the marker range</p>
         </div>
         <div class="share-option"><p class="share-format">REAPER marker project (.rpp)</p><button class="button share-action-button" id="share-reaper-button" type="button">Share</button></div>
       </div>
-      <p class="share-help">All filenames start with the same date and mode. Use SMPTE MIDI markers for Pro Tools and REAPER, a marked copy of your recording WAV for Sequoia audio markers, and the native .rpp marker list for REAPER. Pro Tools imports MIDI markers only when the session has no existing markers. On mobile, Share opens the device share sheet when available; on desktop, it downloads the file.</p>
+      <p class="share-help">Sequoia export creates a silent mono PCM WAV carrier with audio markers and does not use or copy a session recording. Default: 96 kHz / 24-bit; use the controls on its export card to change either setting. Match your session’s sample rate and bit depth; higher settings create larger files. For REAPER, use Marker CSV to merge into an open project without changing tempo, or import MIDI markers with its fixed 120 BPM map. Enable both marker and tempo-map import for MIDI; use CSV if the session is not 120 BPM. To see matching HH:MM:SS:FF labels, set REAPER’s project frame rate to the marker rate. Its MIDI Preferences PPQ value does not set the timecode frame rate. SMPTE MIDI is for Pro Tools. The original .rpp export is unchanged.</p>
     </section>
 
     <section class="workspace" aria-label="Recording controls and take history">
@@ -168,7 +188,7 @@
         </section>
 
         <div class="timer-card" id="timer-card" aria-live="off">
-          <div class="timer-topline"><span>SESSION TIMECODE</span><span class="live-label" id="live-label">STANDBY</span></div>
+          <div class="timer-topline"><span>SESSION TIMECODE</span><span class="timecode-rate" id="timecode-rate" title="Marker timecode frame rate">25 FPS</span><span class="live-label" id="live-label">STANDBY</span></div>
           <time id="timecode" class="timecode">00:00:00</time>
         </div>
       </section>
@@ -194,14 +214,13 @@
         </div>
         <div class="bottom-controls">
           <button class="reset-button" id="reset-button" type="button" title="Clear this session and start over">Reset Session</button>
-          <button class="share-button" id="share-toggle-button" type="button" aria-expanded="false" aria-controls="share-panel">Share</button>
         </div>
       </section>
       <span class="visually-hidden" id="stop-hold-help">Hold Stop for three seconds to stop recording. Releasing early cancels the countdown.</span>
 
       <aside class="history-panel" id="history-panel" aria-labelledby="history-title">
         <div class="history-heading">
-          <div><p class="eyebrow">SESSION LOG</p><h2 id="history-title">Marker History</h2></div>
+          <div><p class="eyebrow">SESSION LOG</p><h2 id="history-title">Marker History</h2><p class="history-time-format">TIME · HH:MM:SS:FF <span>FF = FRAMES</span></p></div>
           <button class="db-labs-lockup" id="developer-logo-trigger" type="button" aria-label="Hold the dB Labs logo for three seconds to open the developer overview" title="Hold for 3 seconds to open the developer overview">
             <svg class="db-labs-logo" viewBox="0 0 74 48" aria-hidden="true" focusable="false">
               <defs><linearGradient id="labs-wave-gradient" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ff4f87"/><stop offset="1" stop-color="#ffc45c"/></linearGradient></defs>
@@ -261,7 +280,7 @@
 
       <div class="beta-version-strip">
         <div><span>BUILD</span><strong>Beta 1</strong></div>
-        <div><span>VERSION DATE</span><strong>2026-12-06</strong></div>
+        <div><span>VERSION DATE</span><strong>2026-12-08</strong></div>
         <div><span>STATE</span><strong>Feature baseline · validation ongoing</strong></div>
       </div>
 
@@ -278,13 +297,14 @@
             <div class="beta-status-card"><span class="beta-status-light" id="diag-timecode-light" data-state="unknown" aria-hidden="true"></span><div><strong>Timecode</strong><span id="diag-timecode-label">No timecode yet</span></div></div>
             <div class="beta-status-card"><span class="beta-status-light" id="diag-transport-light" data-state="unknown" aria-hidden="true"></span><div><strong>Transport</strong><span id="diag-transport-label">Waiting for DAW</span></div></div>
             <div class="beta-status-card"><span class="beta-status-light" id="diag-sysex-light" data-state="unknown" aria-hidden="true"></span><div><strong>MMC / SysEx</strong><span id="diag-sysex-label">Not checked</span></div></div>
-            <div class="beta-status-card"><span class="beta-status-light" id="diag-clock-light" data-state="unknown" aria-hidden="true"></span><div><strong>Marker Clock</strong><span id="diag-clock-label">Local stopwatch</span></div></div>
+            <div class="beta-status-card"><span class="beta-status-light" id="diag-clock-light" data-state="unknown" aria-hidden="true"></span><div><strong>Clock / Drift</strong><span id="diag-clock-label">Free-run status</span></div></div>
             <div class="beta-status-card"><span class="beta-status-light" id="diag-export-light" data-state="ready" aria-hidden="true"></span><div><strong>Export Readiness</strong><span id="diag-export-label">CSV and seconds formats ready</span></div></div>
           </div>
+          <p class="beta-privacy-note">Free-run timing uses the browser’s monotonic high-resolution clock, so delayed display refreshes do not accumulate as timer drift. The status reports screen-awake support, not measured drift against a DAW; only incoming DAW timecode can keep the tracker aligned to the DAW over a long show.</p>
           <div class="beta-compat-grid">
             <div class="beta-compat-card"><h4>Browser And Platform</h4><p id="diag-browser-compat">Checking browser capabilities…</p></div>
             <div class="beta-compat-card"><h4>DAW Profile</h4><p id="diag-daw-compat">Choose a profile in Tools → DAW Timecode Sync. Sequoia requires Windows; Pro Tools supports Windows and macOS profiles; REAPER can use the available MIDI loopback route.</p></div>
-            <div class="beta-compat-card"><h4>Marker Export Compatibility</h4><p>CSV is a review list. SMPTE MIDI markers target Pro Tools and REAPER. REAPER project markers use seconds. Sequoia audio markers are written into a marked WAV copy. Validate imports and marker positions in the target DAW version before relying on them for delivery.</p></div>
+            <div class="beta-compat-card"><h4>Marker Export Compatibility</h4><p>CSV is a review list. Pro Tools uses SMPTE MIDI; REAPER has a fixed 120 BPM / 960 PPQ MIDI export and a timecode CSV for merging markers into an open project. The original REAPER .rpp export is preserved. Sequoia export creates a standalone silent WAV carrier with named audio markers; no session audio is needed or copied.</p></div>
           </div>
           <div class="beta-log-heading"><div><h4>Compatibility And Event Log</h4><p>Recent connection, timecode, transport, and export events. Marker names, device names, and device IDs are never added.</p></div><span id="diagnostics-log-count">0 events</span></div>
           <ol class="beta-event-log" id="diagnostics-log" aria-live="polite" aria-relevant="additions text"><li class="beta-event-empty">No diagnostic events yet. Connect a MIDI input or use an export to populate this log.</li></ol>
@@ -293,14 +313,14 @@
 
         <section class="beta-doc-section">
           <h3>1. How The App Runs</h3>
-          <p>The tracker is a static browser app: <code>index.html</code> provides the controls, <code>style.css</code> handles layout and mobile scaling, and <code>app.js</code> manages time, markers, MIDI, sync, and exports. It does not need a server-side database. The active marker histories live in memory and are cleared by Reset Session or a page reload. MIDI controller mappings use this browser’s local storage; the selected light/dark theme uses a one-year cookie. On first load, a welcome dialog lets the operator pick the starting mode; opting out stores a separate one-year dismissal cookie without storing session markers.</p>
+          <p>The tracker is a static browser app: <code>index.html</code> provides the controls, <code>style.css</code> handles layout and mobile scaling, and <code>app.js</code> manages time, markers, MIDI, sync, and exports. It does not need a server-side database. Both marker histories and their numbering are backed up in this browser profile for 48 hours after the latest change. The full data uses local storage because browser cookies are too small for marker lists; a 48-hour cookie carries the backup expiry window. Reloading or opening the Manual does not clear markers. Manual opens in a separate tab, so the tracker keeps running; if the tracker tab or browser is closed, its clock is saved and restored paused. Reset Session is the only control that clears both saved histories, and asks for confirmation. While Record is active, the app requests a Screen Wake Lock where supported and releases it when paused or stopped. MIDI controller mappings use this browser’s local storage; the selected light/dark theme uses a one-year cookie. On first load, a welcome dialog lets the operator pick the starting mode; opting out stores a separate one-year dismissal cookie.</p>
           <p>Each marker records its type, mode-specific label, time, and—when DAW sync is active—frame position and frame-rate metadata. Recording Session and Live Concert keep separate histories so take numbering cannot affect piece numbering. Deleting a marker recalculates later take/piece labels from the remaining markers in chronological order.</p>
         </section>
 
         <section class="beta-doc-section">
           <h3>2. Clock And Precision</h3>
           <ul>
-            <li><strong>Without DAW sync:</strong> the local stopwatch starts on the first Record press. Record toggles pause/resume; Stop pauses only after its three-second hold. Each marker captures the stopwatch time at the instant its button or MIDI action is handled. These are elapsed session seconds, not the DAW’s absolute transport position.</li>
+            <li><strong>Without DAW sync:</strong> the local stopwatch starts on the first Record press. Record toggles pause/resume; Stop pauses only after its three-second hold. Elapsed time comes directly from <code>performance.now()</code>, a monotonic high-resolution clock, rather than accumulating the 50 ms display updates. A delayed display callback therefore causes a visible jump when it runs again, not cumulative timer drift. Each marker captures the stopwatch time when its action is handled.</li>
             <li><strong>With DAW sync:</strong> incoming MTC quarter-frame messages define the timeline position. Eight quarter-frame pieces are assembled into hours, minutes, seconds, frames, and a rate code. The app interpolates between updates for a smooth display, but the saved marker uses a frame position, not audio samples.</li>
             <li><strong>Transport state:</strong> MMC Play/Stop SysEx explicitly tells the app whether the DAW is moving. When MMC is unavailable, changing MTC is used as a fallback indication of playback; stationary MTC pauses the app indicator. This inference can mistake a timecode jump or scrub for playback.</li>
             <li><strong>Intermission recovery:</strong> in DAW mode, MMC Play freezes extrapolation until a fresh complete MTC position arrives; marker actions wait during that short re-lock. In free-run Live Concert mode, Intermission only adds a marker, so the live workflow continues without a modal. Once stopped, that history row reveals a Second Half Start Timecode editor. Enter the second-half start before resuming or revise it after the concert; the app applies the timecode to the second-half segment and recalculates its markers while preserving first-half markers. The helper is UI-only and excluded from every export.</li>
@@ -309,7 +329,8 @@
             <li><strong>Rates:</strong> automatic MTC identifies 24, 25, 29.97 drop, or 30 fps. A manual override also covers 23.976 and 29.97 non-drop. Drop-frame skips frame labels to keep clock time close to real time; it does not drop audio.</li>
             <li><strong>Formats:</strong> unsynced CSV is <code>HH:MM:SS.mmm</code>, rounded to milliseconds. SMPTE is <code>HH:MM:SS:FF</code>, where <code>FF</code> is a frame count. A colon/semicolon and three decimal digits are different time representations.</li>
           </ul>
-          <p>The two clock paths stay separate so the app never presents a free-running stopwatch as DAW timecode. A free-run second-half offset starts a new marker timecode segment. The original marker times remain stored as session-relative elapsed time, allowing the operator to revise the start timecode later and recalculate only that segment. CSV shows the corrected result as milliseconds; SMPTE MIDI and Sequoia WAV marker calculations use the corrected frame position and inherited session rate. The inline editor is attached to the Intermission history row as a control, not as a marker record, so it cannot enter exports. Frame rate does not change ordinary unanchored local elapsed-time CSV or REAPER seconds. It matters to SMPTE MIDI timing, synced/manual marker interpretation, and a nonzero Sequoia WAV Start Timecode. Sequoia audio-marker offsets themselves are measured in samples in the chosen WAV.</p>
+          <p>The two clock paths stay separate so the app never presents a free-running stopwatch as DAW timecode. A free-run second-half offset starts a new marker timecode segment. The original marker times remain stored as session-relative elapsed time, allowing the operator to revise the start timecode later and recalculate only that segment. CSV shows the corrected result as milliseconds; SMPTE MIDI and Sequoia WAV marker calculations use the corrected frame position and inherited session rate. The inline editor is attached to the Intermission history row as a control, not as a marker record, so it cannot enter exports. The REAPER MIDI tick grid uses fixed 120 BPM / 960 PPQ, while captured frame markers use their saved rate to calculate seconds. Frame rate also affects Pro Tools SMPTE MIDI, REAPER Marker CSV, and synced/manual marker interpretation. Sequoia carrier WAVs start at time zero, with each marker placed at its timeline position in the silent audio.</p>
+          <p><strong>Free-run versus DAW alignment:</strong> the monotonic stopwatch avoids cumulative JavaScript interval drift, but it does not share the DAW’s oscillator. A relative rate error of 10 ppm creates 72 ms of difference over two hours, about 1.8 frames at 25 fps; 20 ppm creates 144 ms, about 3.6 frames. These are calculations, not a prediction for a particular computer. A one- or two-frame match cannot be promised without an external reference. When MTC is active, diagnostics fit incoming frame progress against the browser’s monotonic clock after a 15-minute baseline and report an estimated ppm difference and projected two-hour divergence; positive values mean DAW MTC advances faster than the browser clock. MIDI routing and browser event timing are included in that estimate; treat it as a rehearsal diagnostic, not calibration or a guarantee. The same status reports UI refresh gaps separately, so display delay is not confused with clock drift. During Record, Screen Wake Lock is requested where supported to reduce screen sleep/suspension risk.</p>
         </section>
 
         <section class="beta-doc-section">
@@ -334,7 +355,7 @@
               <tr><td>Live Concert</td><td>Intermission</td><td>I</td><td>Adds a marker without changing the piece number. After recording stops in free-run mode, its history row can edit the second-half start timecode.</td></tr>
             </tbody>
           </table></div>
-          <p>Take, false-take, piece, and movement labels are derived from the surviving markers in chronological order. Deleting an earlier marker can therefore renumber later markers; the history display and exports are recalculated together. Each mode’s numbering is independent. Reset clears both histories and counters after confirmation, but leaves MIDI mappings intact. Marker history is memory-only in Beta 1 and is lost on reload.</p>
+          <p>Take, false-take, piece, and movement labels are derived from the surviving markers in chronological order. Deleting an earlier marker can therefore renumber later markers; the history display and exports are recalculated together. Each mode’s numbering is independent. Reset clears both histories and counters after confirmation, but leaves MIDI mappings intact. Marker histories are saved locally in this browser for 48 hours after the latest change, and the clock restores paused after closing the tracker.</p>
         </section>
 
         <section class="beta-doc-section">
@@ -349,7 +370,7 @@
             <li>When DAW input is selected, R and the app’s Stop hold do not command the DAW. The DAW is the transport authority; the app only mirrors its received state and stamps markers at its position.</li>
           </ol>
           <p>Think of the two indicators separately: the connection light says whether MIDI/timecode is arriving; the MMC/SysEx light says whether explicit transport messages were received. MTC can be connected while MMC is unavailable. In that case the clock may be correct even if the red recording indicator does not perfectly match Play/Stop. The SysEx tooltip explains this behavior.</p>
-          <p><strong>Platform route:</strong> Sequoia setup is Windows-only. Pro Tools profiles cover Windows loopback and macOS IAC. Web MIDI requires a supported browser and a secure origin such as HTTPS or localhost. The app sends no commands to the DAW, which keeps this integration one-way.</p>
+          <p><strong>Platform route:</strong> Sequoia setup is Windows-only. Pro Tools and REAPER profiles cover Windows loopback and macOS IAC. REAPER generates MTC from a dedicated SMPTE generator item routed to the selected loopback; transport is inferred from MTC movement, so MMC / SysEx may remain amber. Web MIDI requires a supported browser and a secure origin such as HTTPS or localhost. The app sends no commands to the DAW.</p>
         </section>
 
         <section class="beta-doc-section">
@@ -358,20 +379,32 @@
             <thead><tr><th>Export</th><th>Position basis</th><th>Use</th></tr></thead>
             <tbody>
               <tr><td>CSV</td><td>Local or manually offset: <code>HH:MM:SS.mmm</code>. DAW-synced: captured SMPTE timecode.</td><td>Readable marker list. Date and mode form the filename stem.</td></tr>
-              <tr><td>Standard MIDI Type 1</td><td>SMPTE MIDI time division; saved marker rate, selected rate, or 25 fps fallback.</td><td>Marker meta-events for Pro Tools and REAPER. Pro Tools only imports MIDI markers when the session has no markers already.</td></tr>
-              <tr><td>REAPER .rpp</td><td>Marker positions in seconds.</td><td>Import from Region/Marker Manager; choose Merge to keep existing markers.</td></tr>
-              <tr><td>Sequoia marked WAV</td><td>WAV sample offsets calculated from each marker and the entered WAV start timecode.</td><td>Creates a copy of the selected PCM/float RIFF WAV with named audio cue markers. The source is unchanged; import/use the marked copy and enable Audio marker display.</td></tr>
+              <tr><td>Pro Tools MIDI Type 1</td><td>SMPTE MIDI time division; saved marker rate, selected rate, or 25 fps fallback.</td><td>SMPTE-timed marker events. Pro Tools imports MIDI markers only when the session has no markers already.</td></tr>
+              <tr><td>REAPER MIDI Type 1</td><td>960 PPQ at a constant 120 BPM; marker seconds converted to ticks.</td><td>Enable marker and tempo-map import. Sets a constant 120 BPM map; set REAPER’s project frame rate to the marker rate for matching timecode labels. MIDI Preferences PPQ does not control frame rate.</td></tr>
+              <tr><td>REAPER Marker CSV</td><td>HH:MM:SS:FF at the selected or captured frame rate.</td><td>Import Merge in Region/Marker Manager; existing audio and markers remain in the open project.</td></tr>
+              <tr><td>REAPER .rpp</td><td>Marker positions in seconds.</td><td>Original marker-project export is preserved.</td></tr>
+              <tr><td>Sequoia silent marker WAV</td><td>Marker timeline positions converted to samples in mono PCM; default 96 kHz / 24-bit.</td><td>Sample rate and bit depth are selectable. Creates a standalone WAV with named audio cue markers; no source recording is selected, read, or copied. Import at project zero and enable Audio marker display.</td></tr>
             </tbody>
           </table></div>
-          <p>The formats differ because the DAWs store and import markers differently: CSV is a review/list format, MIDI carries timed marker events, REAPER imports its project marker data, and Sequoia audio markers live inside a WAV. All export names share <code>YYYY-MM-DD-&lt;mode&gt;</code>; format-specific suffixes identify Sequoia’s marked WAV. The Sequoia WAV path does not create CD Text or lyric markers. It currently rejects RF64, Wave64, compressed WAV, and WAVs with multiple data chunks.</p>
+          <p>The formats differ because the DAWs store and import markers differently: CSV is a review/list format, MIDI carries timed marker events, REAPER imports its project marker data, and Sequoia audio markers live inside a WAV. All export names share <code>YYYY-MM-DD-&lt;mode&gt;</code>; format-specific suffixes identify Sequoia’s silent marker carrier. The Sequoia WAV path does not create CD Text or lyric markers.</p>
         </section>
 
         <section class="beta-doc-section">
           <h3>6. Beta 1 Progress And Known Gaps</h3>
-          <p><strong>Implemented:</strong> two tracker modes, numbering/recalculation, marker deletion and history scrolling, keyboard/MIDI controls and preset import/export, one-way MTC/MMC receive profiles with transport re-lock, editable free-run second-half timecode offsets, connection/SysEx indicators, CSV/MIDI/REAPER exports, Sequoia WAV audio-marker copy, responsive layout, saved dark/light themes, first-load mode selection, this technical overview, and a privacy-safe diagnostics dashboard with event log.</p>
-          <p><strong>Checked in this build:</strong> JavaScript syntax, UI element wiring, and structural checks for generated MIDI, REAPER, and marked-WAV files. <strong>Not yet confirmed:</strong> live import and timing inside each supported Pro Tools, Sequoia, and REAPER version, plus end-to-end DAW/loopback behavior across supported OS/browser combinations.</p>
-          <p><strong>Version tracking:</strong> Beta 1 is the feature baseline dated 2026-12-06. Add a dated entry here whenever behavior changes; increment the beta label for a release milestone. Keep the MIDI preset JSON version separate from the app version.</p>
+          <p><strong>Implemented:</strong> two tracker modes, numbering/recalculation, marker deletion and history scrolling, keyboard/MIDI controls and preset import/export, one-way MTC/MMC receive profiles with transport re-lock, editable free-run second-half timecode offsets, connection/SysEx indicators, CSV/MIDI/REAPER exports, Sequoia silent marker WAV, responsive layout, saved dark/light themes, first-load mode selection, this technical overview, and a privacy-safe diagnostics dashboard with event log.</p>
+          <p><strong>Checked in this build:</strong> JavaScript syntax, UI element wiring, structural checks for generated MIDI, REAPER, and marked-WAV files, and the free-run/MTC drift monitor logic. <strong>Not yet confirmed:</strong> live drift calibration against a running DAW, imports in every supported DAW version, or end-to-end loopback behavior across all OS/browser combinations.</p>
+          <p><strong>Version tracking:</strong> Beta 1 is the current feature baseline, updated 2026-12-08. Add a dated entry here whenever behavior changes; increment the beta label for a release milestone. Keep the MIDI preset JSON version separate from the app version.</p>
           <div class="beta-change-entry"><strong>Beta 1 · 2026-12-06</strong><span>Added non-blocking, editable second-half timecode offsets for free-run concerts; first-load product/mode welcome with optional one-year cookie dismissal; saved dark/light themes; and clear Hold to Stop text during the stop countdown.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1 · 2026-12-07</strong><span>Added 48-hour browser-local recovery for both marker histories and counters, paused-clock restoration after closing the tracker, and opened the Manual in a separate tab.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1 · 2026-12-08</strong><span>Added REAPER-compatible marker CSV for Merge imports and a separate 120 BPM / 960 PPQ MIDI export. Preserved the original REAPER .rpp and Pro Tools SMPTE MIDI exports.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1 · 2026-12-08</strong><span>Restored standalone silent Sequoia marker WAV export, made sample rate and bit depth selectable (default 96 kHz / 24-bit), removed any dependency on session audio, and moved Share into the top toolbar.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1 · 2026-12-08</strong><span>Simplified exported Noise markers so they carry only the Noise label and timecode, without take, piece, or movement references.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1 · 2026-12-08</strong><span>Adjusted REAPER MIDI tick rounding to avoid placing frame-aligned markers just before their displayed frame boundary.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1 · 2026-12-08</strong><span>Standardized the timecode format before and after intermission and added a compact frame-rate label.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1 · 2026-12-08</strong><span>Added REAPER MTC receive profiles for Windows and macOS, foreground clock and wake-lock diagnostics, and a screen wake lock while the tracker runs where supported.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1 · 2026-12-08</strong><span>Added long-window MTC-versus-monotonic drift estimation after a 15-minute baseline, projected two-hour divergence, and separate UI refresh-gap reporting.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1 · 2026-12-08</strong><span>Clarified that free-run cannot guarantee long-show DAW alignment without an external timecode reference, and that REAPER’s MTC generator item must span the full show.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1 · 2026-12-08</strong><span>Simplified the live clock to hours, minutes, and seconds; kept frame-accurate marker timecodes and added a subtle format cue to Marker History.</span></div>
         </section>
       </div>
 

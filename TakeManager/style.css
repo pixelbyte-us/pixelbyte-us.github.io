@@ -1859,7 +1859,7 @@ body.live-concert-mode .button-marker {
 }
 .share-actions {
   display:grid;
-  grid-template-columns:repeat(4, minmax(0, 1fr));
+  grid-template-columns:repeat(3, minmax(0, 1fr));
   gap:10px
 }
 .share-option {
@@ -1875,33 +1875,42 @@ body.live-concert-mode .button-marker {
   font-size:11px;
   font-weight:700
 }
-.share-file-label {
-  display:block;
-  margin:0 0 9px;
-  color:#8ea1b8;
-  font-size:10px;
-  line-height:1.4
-}
-.share-file-label input {
-  display:block;
-  width:100%;
-  min-width:0;
-  margin-top:4px;
-  color:#a7b9ce;
-  font:inherit
-}
-.share-file-label input[type="text"] {
-  min-height:34px;
-  padding:6px 8px;
-  border:1px solid #26394f;
-  border-radius:6px;
-  background:#080d14
-}
 .share-action-button {
   width:100%;
   min-height:52px;
   padding:8px 12px;
   font-size:12px
+}
+.sequoia-audio-options {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:8px;
+  margin-top:10px
+}
+.sequoia-audio-options label {
+  min-width:0;
+  color:#8ea1b8;
+  font-size:9px;
+  line-height:1.4
+}
+.sequoia-audio-options select {
+  display:block;
+  width:100%;
+  min-width:0;
+  min-height:32px;
+  margin-top:4px;
+  padding:5px 6px;
+  border:1px solid #34475f;
+  border-radius:6px;
+  background:#080d14;
+  color:#c4d2e3;
+  font:inherit
+}
+.sequoia-size-estimate {
+  margin:8px 0 0;
+  color:#8092a8;
+  font-size:9px;
+  line-height:1.4
 }
 .share-help {
   margin:13px 0 0;
@@ -2522,7 +2531,6 @@ html.light-theme .welcome-footnote { color:#687d92 }
 html.light-theme .second-half-start-editor .second-half-start-clear { background:#e5ebf0;color:#53687d }
 html.light-theme .share-mode-note,
 html.light-theme .share-format,
-html.light-theme .share-file-label { color:#526980 }
 html.light-theme .welcome-dialog,
 html.light-theme .beta-panel {
   border-color:#c4d1dd;background:#f5f7f9;color:#293c50;
@@ -2887,6 +2895,7 @@ html.light-theme .toast { border-color:#b9cbc6;background:#f7faf8;color:#354d49;
 
 .db-labs-lockup {
   position:relative;
+  isolation:isolate;
   display:flex;
   align-items:center;
   gap:0;
@@ -2899,41 +2908,46 @@ html.light-theme .toast { border-color:#b9cbc6;background:#f7faf8;color:#354d49;
   cursor:pointer;
   touch-action:manipulation;
   -webkit-tap-highlight-color:transparent;
-  transition:filter .2s,transform .2s
+  transition:filter .45s ease,transform .45s ease
 }
 .db-labs-lockup:focus-visible {
   outline:2px solid #ffc45c;
   outline-offset:4px
 }
 .db-labs-lockup.is-developer-holding {
-  filter:drop-shadow(0 0 7px #ff4f87c9) drop-shadow(0 0 16px #ffc45c80);
-  animation:db-logo-hold-pulse 1.35s ease-in-out infinite
+  filter:drop-shadow(0 0 6px #ff4f8760) drop-shadow(0 0 14px #ffc45c38)
+}
+.db-labs-lockup::before {
+  content:"";
+  position:absolute;
+  z-index:-1;
+  inset:-7px -12px;
+  border-radius:50%;
+  background:radial-gradient(ellipse,#ff4f8775 0%,#ffc45c52 38%,transparent 74%);
+  filter:blur(9px);
+  opacity:0;
+  transform:scale(.9);
+  transition:opacity .55s ease,transform .55s ease;
+  pointer-events:none
+}
+.db-labs-lockup.is-developer-holding::before {
+  animation:db-logo-halo-breathe 5.2s ease-in-out infinite
 }
 .db-labs-lockup.is-developer-holding .db-labs-logo {
-  animation:db-logo-mark-pulse 1.35s ease-in-out infinite
+  filter:drop-shadow(0 0 9px #ff54866b)
 }
 .db-labs-lockup.is-developer-holding .db-labs-name {
-  animation:db-logo-text-pulse 1.35s ease-in-out infinite
+  text-shadow:0 0 7px #ff54864d
 }
-@keyframes db-logo-hold-pulse {
-  0%,100% { filter:drop-shadow(0 0 5px #ff4f8780) drop-shadow(0 0 11px #ffc45c55);transform:scale(1.02) }
-  50% { filter:drop-shadow(0 0 10px #ff4f87e8) drop-shadow(0 0 22px #ffc45cbb);transform:scale(1.045) }
+html.light-theme .db-labs-lockup::before {
+  background:radial-gradient(ellipse,#c76d7778 0%,#c99a5870 38%,transparent 74%)
 }
-@keyframes db-logo-mark-pulse {
-  0%,100% { filter:drop-shadow(0 0 7px #ff5486a0) }
-  50% { filter:drop-shadow(0 0 15px #ff5486) drop-shadow(0 0 21px #ffc45c) }
-}
-@keyframes db-logo-text-pulse {
-  0%,100% { text-shadow:0 0 4px #ff548680 }
-  50% { text-shadow:0 0 9px #ff5486,0 0 15px #ffc45c }
+@keyframes db-logo-halo-breathe {
+  0%,100% { opacity:.2;transform:scale(.92) }
+  50% { opacity:.78;transform:scale(1.1) }
 }
 @media(prefers-reduced-motion:reduce) {
-  .db-labs-lockup.is-developer-holding,.db-labs-lockup.is-developer-holding .db-labs-logo,.db-labs-lockup.is-developer-holding .db-labs-name {
-    animation:none
-  }
-  .db-labs-lockup.is-developer-holding { filter:drop-shadow(0 0 9px #ff4f87) drop-shadow(0 0 18px #ffc45c);transform:scale(1.035) }
-  .db-labs-lockup.is-developer-holding .db-labs-logo { filter:drop-shadow(0 0 12px #ff5486) drop-shadow(0 0 18px #ffc45c) }
-  .db-labs-lockup.is-developer-holding .db-labs-name { text-shadow:0 0 8px #ff5486,0 0 14px #ffc45c }
+  .db-labs-lockup.is-developer-holding::before { animation:none;opacity:.48;transform:scale(1.04) }
 }
 .db-labs-logo {
   width:70px;
@@ -3624,5 +3638,45 @@ html.light-theme .history-panel.is-recording {
   white-space:nowrap;
   font-size:clamp(24px,12cqi,96px);
   letter-spacing:clamp(.01em,.55cqi,.045em);
+}
+
+@media(max-width:560px) {
+  .sequoia-audio-options { grid-template-columns:1fr }
+}
+html.light-theme .sequoia-audio-options label,
+html.light-theme .sequoia-size-estimate { color:#687a8c }
+html.light-theme .sequoia-audio-options select {
+  border-color:#b7a890;
+  background:#f5f0e8;
+  color:#493f34
+}
+
+/* Keep the rate cue compact and explain frame labels in the marker history. */
+.timer-topline { gap:7px }
+.timecode-rate {
+  margin-left:auto;
+  color:#7d8794;
+  font-size:8px;
+  font-weight:600;
+  letter-spacing:.04em;
+  white-space:nowrap
+}
+.timer-topline .live-label { flex:none }
+html.light-theme .timecode-rate { color:#837665 }
+.history-time-format {
+  margin:5px 0 0;
+  color:#77879a;
+  font-size:8px;
+  font-weight:600;
+  letter-spacing:.045em;
+  line-height:1.25;
+  white-space:nowrap
+}
+.history-time-format span { opacity:.72 }
+html.light-theme .history-time-format { color:#837665 }
+@media(max-width:380px) {
+  .timecode-rate { font-size:7px }
+  .timer-topline { gap:5px }
+  .history-time-format { font-size:7px }
 }
 
