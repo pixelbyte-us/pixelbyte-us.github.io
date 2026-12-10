@@ -10,7 +10,7 @@
 // Keep this metadata aligned with the Developer version strip and dated notes.
 const APP_VERSION = "Beta 1.4";
 const APP_VERSION_DATE = "2026-12-10";
-const APP_CHANGE_NOTE = "fix: diagnose and retry screen-wake requests";
+const APP_CHANGE_NOTE = "fix: scope wake gesture hint to apple mobile";
 const REPORT_SCHEMA = "db-labs-take-tracker-reliability";
 const REPORT_SCHEMA_VERSION = 1;
 
@@ -1270,6 +1270,7 @@ function renderMainWakeLockStatus() {
     requesting: ["requesting", "REQUESTING", "Requesting screen-sleep prevention while this page is visible."],
     active: ["active", "SLEEP PREVENTED", "The browser granted screen-sleep prevention. It releases when this page is hidden and cannot prevent background suspension."],
     suspended: ["warning", "BACKGROUND", "The browser releases screen-sleep prevention when this page is hidden. Return here to request it again."],
+    "needs-gesture": ["warning", "TAP TO ENABLE", "On iPhone and iPad, the browser may require a user gesture. Tap or press a key to retry screen-sleep prevention."],
     unsupported: ["unavailable", "UNSUPPORTED", "This browser does not support screen-sleep prevention. Adjust the device Auto-Lock settings if needed."],
     unavailable: ["unavailable", "UNAVAILABLE", `The browser could not prevent screen sleep. ${unavailableReason}`],
     released: ["idle", "NOT ACTIVE", "Screen-sleep prevention is not active."]
@@ -1341,8 +1342,8 @@ async function syncScreenWakeLock({ userInitiated = false } = {}) {
       updateDiagnostics();
     }, { once: true });
   } catch (error) {
-    screenWakeLockState = "unavailable";
-    recordScreenWakeLockEvent("rejected", error);
+    screenWakeLockState = !userInitiated && error?.name === "NotAllowedError" && isAppleMobilePlatform() ? "needs-gesture" : "unavailable";
+    recordScreenWakeLockEvent(screenWakeLockState, error);
     renderClockRecoveryStatus();
     renderMainWakeLockStatus();
   } finally {
@@ -2409,13 +2410,18 @@ document.addEventListener("visibilitychange", () => {
 
 // Some iPad browsers require a user gesture before granting a wake lock.
 function retryScreenWakeLockOnUserInput(event) {
-  if (!event.isTrusted || document.visibilityState !== "visible" || screenWakeLockState !== "unavailable") return;
+  if (!event.isTrusted || document.visibilityState !== "visible" || !["needs-gesture", "unavailable"].includes(screenWakeLockState)) return;
   screenWakeLockState = "idle";
   renderMainWakeLockStatus();
   void syncScreenWakeLock({ userInitiated: true });
 }
 document.addEventListener("pointerdown", retryScreenWakeLockOnUserInput, { capture: true, passive: true });
 document.addEventListener("keydown", retryScreenWakeLockOnUserInput, true);
+
+function isAppleMobilePlatform() {
+  return /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
 
 function setColorTheme(theme, persist = true) {
   const isLight = theme === "light";
@@ -2525,6 +2531,9 @@ function getScreenWakeLockDiagnostic() {
   }
   if (screenWakeLockState === "requesting") {
     return { state: "waiting", label: "Requesting screen-sleep prevention" };
+  }
+  if (screenWakeLockState === "needs-gesture") {
+    return { state: "waiting", label: "Tap or press a key to retry screen-sleep prevention" };
   }
   if (screenWakeLockState === "suspended") {
     return { state: "warning", label: "Suspended in background · return to tracker" };
@@ -2679,10 +2688,10 @@ function buildReliabilityReport(includeMarkerTimeline = true) {
       screenWakeLock: {
         state: screenWakeLockState,
         pageVisible: document.visibilityState === "visible",
-        requestAttempts: screenWakeLockEvents.filter((event) => ["granted", "rejected", "unsupported"].includes(event.state)).length,
+        requestAttempts: screenWakeLockEvents.filter((event) => ["granted", "rejected", "needs-gesture", "unsupported"].includes(event.state)).length,
         lastError: screenWakeLockLastError ? { ...screenWakeLockLastError, at: new Date(screenWakeLockLastError.at).toISOString() } : null,
         recentEvents: screenWakeLockEvents.map((event) => ({ ...event, at: new Date(event.at).toISOString() })),
-        note: "Includes browser request errors and release events. A trusted tap or key press retries a rejected request. Screen-on prevention does not guarantee background execution."
+        note: "Includes browser request errors and release events. On iPhone/iPad, an automatic NotAllowedError is treated as gesture-required; trusted input retries rejected requests on any platform. Screen-on prevention does not guarantee background execution."
       },
       sessionSave: {
         windowSize: SESSION_SAVE_SAMPLE_LIMIT,
@@ -2847,7 +2856,7 @@ function updateDiagnostics() {
   const storageDetail = document.querySelector("#diag-storage-detail");
   const storageDetailText = getSessionStorageAnomalySummary();
   if (storageDetail && storageDetail.textContent !== storageDetailText) storageDetail.textContent = storageDetailText;
-  const wakeLabel = document.visibilityState !== "visible" ? "page hidden · lock released" : screenWakeLockState === "active" ? "sleep prevented" : screenWakeLockState === "requesting" || screenWakeLockState === "idle" ? "requesting screen-sleep prevention" : screenWakeLockState === "suspended" ? "backgrounded · lock released" : screenWakeLockState === "unsupported" ? "screen-sleep prevention unsupported" : "screen-sleep prevention unavailable";
+  const wakeLabel = document.visibilityState !== "visible" ? "page hidden · lock released" : screenWakeLockState === "active" ? "sleep prevented" : screenWakeLockState === "requesting" || screenWakeLockState === "idle" ? "requesting screen-sleep prevention" : screenWakeLockState === "suspended" ? "backgrounded · lock released" : screenWakeLockState === "needs-gesture" ? "tap or key needed to retry" : screenWakeLockState === "unsupported" ? "screen-sleep prevention unsupported" : "screen-sleep prevention unavailable";
   const localClockState = isRecording && (document.visibilityState !== "visible" || screenWakeLockState !== "active" || backgroundClockRecoveryCount > 0) ? "warning" : "ready";
   const driftElapsedMinutes = mtcDriftBaselineAt ? (performance.now() - mtcDriftBaselineAt) / 60000 : 0;
   const currentRateId = selectedFrameRate()?.id || detectedMtcRate?.id;
