@@ -2180,6 +2180,19 @@ body.live-concert-mode .button-marker {
   flex-wrap:wrap;
   gap:7px
 }
+.beta-report-options {
+  margin:0 0 12px;
+  padding:9px 11px;
+  border:1px solid #293b50;
+  border-radius:7px;
+  background:#101923;
+  color:#aab8c9;
+  font-size:10px;
+  line-height:1.45
+}
+.beta-report-options label { display:flex;align-items:center;gap:8px;color:#dbe7f5;font-weight:700 }
+.beta-report-options input { accent-color:#64b5f6 }
+.beta-report-options p { margin:5px 0 0 }
 .beta-utility-button {
   min-height:34px;
   padding:6px 11px;
@@ -3859,6 +3872,99 @@ html.light-theme .timecode-rate-selector select {
   color:#51463b;
   box-shadow:0 2px 5px #57452e20,inset 0 1px #ffffffaa
 }
+
+/* Compact main-page confirmation that the browser accepted the screen-on request. */
+.screen-wake-indicator {
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  flex:none;
+  min-height:22px;
+  padding:0 7px;
+  border:1px solid #343b45;
+  border-radius:999px;
+  background:#171a1f;
+  color:#9da8b6;
+  font-size:8px;
+  font-weight:750;
+  letter-spacing:.06em;
+  white-space:nowrap;
+  cursor:help
+}
+.screen-wake-light {
+  width:7px;
+  height:7px;
+  flex:none;
+  border-radius:50%;
+  background:#777f89;
+  box-shadow:0 0 0 2px #777f8920
+}
+.screen-wake-indicator[data-state="active"] {
+  border-color:#356c55;
+  color:#a8d7bd
+}
+.screen-wake-indicator[data-state="active"] .screen-wake-light {
+  background:#58c98a;
+  box-shadow:0 0 8px #58c98a80
+}
+.screen-wake-indicator[data-state="requesting"],
+.screen-wake-indicator[data-state="warning"] {
+  border-color:#806d43;
+  color:#dfc58a
+}
+.screen-wake-indicator[data-state="requesting"] .screen-wake-light,
+.screen-wake-indicator[data-state="warning"] .screen-wake-light {
+  background:#d5ad58;
+  box-shadow:0 0 7px #d5ad5870
+}
+.screen-wake-indicator[data-state="unavailable"] {
+  border-color:#85505a;
+  color:#e4a4aa
+}
+.screen-wake-indicator[data-state="unavailable"] .screen-wake-light {
+  background:#d66b79;
+  box-shadow:0 0 7px #d66b7970
+}
+html.light-theme .screen-wake-indicator {
+  border-color:#d0c5b5;
+  background:#f0ebe2;
+  color:#716653;
+  box-shadow:0 1px 3px #584a3420
+}
+html.light-theme .screen-wake-indicator[data-state="active"] {
+  border-color:#9ab9a4;
+  color:#456b50
+}
+html.light-theme .screen-wake-indicator[data-state="active"] .screen-wake-light {
+  background:#54875d;
+  box-shadow:0 0 6px #54875d55
+}
+html.light-theme .screen-wake-indicator[data-state="requesting"],
+html.light-theme .screen-wake-indicator[data-state="warning"] {
+  border-color:#c6ad7a;
+  color:#80683a
+}
+html.light-theme .screen-wake-indicator[data-state="requesting"] .screen-wake-light,
+html.light-theme .screen-wake-indicator[data-state="warning"] .screen-wake-light {
+  background:#a88742;
+  box-shadow:0 0 6px #a8874250
+}
+html.light-theme .screen-wake-indicator[data-state="unavailable"] {
+  border-color:#c18c89;
+  color:#8a4c49
+}
+html.light-theme .screen-wake-indicator[data-state="unavailable"] .screen-wake-light {
+  background:#b65653;
+  box-shadow:0 0 6px #b6565350
+}
+@media(max-width:560px) {
+  .screen-wake-indicator { min-height:24px;padding:0 4px;font-size:6.8px;letter-spacing:.015em }
+}
+@media(min-width:561px) and (max-width:900px) {
+  .topbar-actions { gap:8px }
+  .theme-toggle-label { display:none }
+  .screen-wake-indicator { padding:0 5px;font-size:7px;letter-spacing:.02em }
+}
 .history-time-format {
   margin:5px 0 0;
   color:#77879a;
@@ -4120,4 +4226,72 @@ html.light-theme .retime-undo-button { border-color:#b8a27c;background:#eee5d5;c
   .retime-actions { display:grid;grid-template-columns:1fr 1fr }
   .retime-apply-button { grid-column:1 / -1;grid-row:1 }
 }
+
+/* Diagnostic help opens on click/tap and stays in the flow for readable use. */
+.beta-status-card { position:relative;padding-right:30px }
+.diag-help { position:absolute;top:6px;right:6px;z-index:20 }
+.diag-help summary {
+  display:grid;
+  width:17px;
+  height:17px;
+  place-items:center;
+  border:1px solid #43566d;
+  border-radius:50%;
+  color:#91a7c0;
+  font-size:10px;
+  font-weight:800;
+  line-height:1;
+  cursor:pointer;
+  list-style:none
+}
+.diag-help summary::-webkit-details-marker { display:none }
+.diag-help summary:focus-visible { outline:2px solid #75b8f0;outline-offset:2px }
+.diag-help p {
+  position:absolute;
+  top:22px;
+  right:-2px;
+  z-index:30;
+  width:min(270px,calc(100vw - 52px));
+  margin:0;
+  padding:10px 11px;
+  border:1px solid #42566d;
+  border-radius:7px;
+  background:#111a24;
+  color:#c2cfdd;
+  box-shadow:0 10px 28px #0009;
+  font-size:10px;
+  font-weight:500;
+  line-height:1.5
+}
+.beta-storage-summary {
+  margin:8px 0 0;
+  padding:9px 11px;
+  border:1px solid #2c3d50;
+  border-radius:7px;
+  background:#0b1119;
+  color:#aebdd0;
+  font-size:10px;
+  line-height:1.5;
+  font-variant-numeric:tabular-nums
+}
+html.light-theme .diag-help summary { border-color:#b9aa96;color:#675846 }
+html.light-theme .diag-help summary:focus-visible { outline-color:#8b5427 }
+html.light-theme .diag-help p {
+  border-color:#b9aa96;
+  background:#f4eee5;
+  color:#50463b;
+  box-shadow:0 10px 24px #55452e3d
+}
+html.light-theme .beta-storage-summary {
+  border-color:#c8bba9;
+  background:#eee8de;
+  color:#574d42
+}
+html.light-theme .beta-report-options {
+  border-color:#c8bba9;
+  background:#eee8de;
+  color:#65594c
+}
+html.light-theme .beta-report-options label { color:#443a30 }
+html.light-theme .beta-report-options input { accent-color:#9a6336 }
 
