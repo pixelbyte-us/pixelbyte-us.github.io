@@ -57,6 +57,10 @@ const mainFreeRunRateControl = document.querySelector("#main-free-run-rate-contr
 const freeRunRateControl = document.querySelector("#free-run-rate-control");
 const freeRunRateHint = document.querySelector("#free-run-rate-hint");
 const retimeSessionButton = document.querySelector("#retime-session-button");
+const midiSupportNote = document.querySelector("#midi-support-note");
+const keyboardControllerButton = document.querySelector("#keyboard-controller-button");
+const keyboardControllerPanel = document.querySelector("#keyboard-controller-panel");
+const keyboardControllerStatus = document.querySelector("#keyboard-controller-status");
 const retimeDialog = document.querySelector("#retime-dialog");
 const retimeCloseButton = document.querySelector("#retime-close");
 const retimeFrameRateSelect = document.querySelector("#retime-frame-rate");
@@ -128,6 +132,17 @@ let developerLogoHoldSource = null;
 let midiAccess = null;
 let midiAccessAttempted = false;
 let midiAccessDenied = false;
+let learningKeyboardAction = null;
+const keyboardStopCodes = new Set();
+let keyboardMappings = {};
+try {
+  const savedKeyboardMappings = JSON.parse(localStorage.getItem("takeTrackerKeyboardMappings") || "{}");
+  keyboardMappings = savedKeyboardMappings && typeof savedKeyboardMappings === "object" && !Array.isArray(savedKeyboardMappings)
+    ? savedKeyboardMappings
+    : {};
+} catch {
+  keyboardMappings = {};
+}
 let activeMidiInput = null;
 let activeDawInput = null;
 const midiBoundInputs = new Set();
@@ -196,8 +211,8 @@ const midiActionNames = {
   noise: "Noise"
 };
 
-const recordingMidiActions = new Set(["record", "stop", "take", "falseTake", "noise"]);
-const concertMidiActions = new Set(["record", "stop", "piece", "movement", "intermission", "noise"]);
+const recordingControllerActions = new Set(["record", "stop", "take", "falseTake", "noise"]);
+const concertControllerActions = new Set(["record", "stop", "piece", "movement", "intermission", "noise"]);
 
 // MIDI mappings stay in this browser so the controller only needs to be learned once.
 let midiMappings;
@@ -238,6 +253,93 @@ function saveMidiMappings() {
   } catch {
     return false;
   }
+}
+
+function saveKeyboardMappings() {
+  try {
+    localStorage.setItem("takeTrackerKeyboardMappings", JSON.stringify(keyboardMappings));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function showKeyboardMappings() {
+  document.querySelectorAll("[data-keyboard-assignment]").forEach((label) => {
+    label.textContent = keyboardMappings[label.dataset.keyboardAssignment]?.code || "Not mapped";
+  });
+}
+
+function cancelKeyboardLearning() {
+  learningKeyboardAction = null;
+  document.querySelectorAll("[data-keyboard-learn]").forEach((button) => {
+    button.textContent = "Learn";
+    button.classList.remove("is-learning");
+  });
+}
+
+function beginKeyboardLearning(action) {
+  cancelKeyboardLearning();
+  learningKeyboardAction = action;
+  const button = document.querySelector(`[data-keyboard-learn="${action}"]`);
+  if (button) {
+    button.textContent = "Press a key…";
+    button.classList.add("is-learning");
+  }
+  keyboardControllerStatus.textContent = `Press an uncommon key for ${midiActionNames[action]}. Avoid letters used by the visible shortcuts.`;
+}
+
+function learnKeyboardMapping(event) {
+  const protectedCodes = new Set([
+    "KeyD", "KeyB", "KeyR", "KeyS", "KeyT", "KeyF", "KeyP", "KeyM", "KeyI", "KeyN",
+    "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
+    "Tab", "Escape", "Enter", "NumpadEnter", "Space", "Backspace", "Delete", "Home", "End",
+    "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+    "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight", "MetaLeft", "MetaRight"
+  ]);
+  const code = event.code;
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !code || code === "Unidentified" || protectedCodes.has(code)) {
+    keyboardControllerStatus.textContent = "That key is reserved or uses a modifier. Try an unused F13–F24 or keypad key.";
+    return false;
+  }
+  const duplicate = Object.entries(keyboardMappings).find(([action, mapping]) => action !== learningKeyboardAction && mapping?.code === code);
+  if (duplicate) {
+    keyboardControllerStatus.textContent = `${code} is already assigned to ${midiActionNames[duplicate[0]]}. Choose another key.`;
+    return false;
+  }
+
+  const action = learningKeyboardAction;
+  keyboardMappings[action] = { code };
+  cancelKeyboardLearning();
+  const saved = saveKeyboardMappings();
+  showKeyboardMappings();
+  keyboardControllerStatus.textContent = `${midiActionNames[action]} mapped to ${code}.${saved ? " Saved on this device." : " Active until this page closes; browser storage is unavailable."}`;
+  logDiagnosticEvent("Keyboard controller", `${midiActionNames[action]} mapped to ${code}.`);
+  return true;
+}
+
+function runKeyboardControllerAction(action, code) {
+  if (!isControllerActionAvailable(action)) return;
+  if (action === "stop") {
+    if (keyboardStopCodes.has(code)) return;
+    keyboardStopCodes.add(code);
+    beginStopHold("keyboard-controller");
+  } else {
+    midiActions[action]?.();
+  }
+}
+
+function updateBrowserControllerOptions() {
+  const apiAvailable = Boolean(navigator.requestMIDIAccess);
+  const secure = Boolean(window.isSecureContext);
+  const midiReady = apiAvailable && secure;
+  midiMapButton.hidden = !midiReady;
+  dawSyncButton.hidden = !midiReady;
+  keyboardControllerButton.hidden = midiReady;
+  midiSupportNote.hidden = midiReady;
+  midiSupportNote.textContent = !secure && apiAvailable
+    ? "Web MIDI requires HTTPS or localhost. Keyboard-style controllers and touch controls remain available."
+    : "This browser does not provide Web MIDI. Use touch controls or map a keyboard-style USB/Bluetooth keypad or footswitch; standard MIDI devices are not visible here.";
 }
 
 // Turn 1, 2, 3... false takes into a, b, c... and then aa, ab, etc.
@@ -1291,6 +1393,7 @@ function handleWindowBlur() {
   cancelDeveloperLogoHold();
   heldMidiButtons.clear();
   activeMidiStopKeys.clear();
+  keyboardStopCodes.clear();
 }
 
 const DEVELOPER_LOGO_HOLD_MS = 3000;
@@ -1665,7 +1768,7 @@ function markNoise() {
   addMarker("Noise", "≈");
 }
 
-// Change the visible controls, history heading, shortcut list, and MIDI learn rows.
+// Change the visible controls, history heading, shortcut list, and controller learn rows.
 function updateSessionModeUi() {
   const isConcertMode = sessionMode === "concert";
 
@@ -1686,7 +1789,8 @@ function updateSessionModeUi() {
     row.hidden = row.dataset.modeAction !== sessionMode;
   });
 
-  if (learningMidiAction && !isMidiActionAvailable(learningMidiAction)) cancelMidiLearning();
+  if (learningMidiAction && !isControllerActionAvailable(learningMidiAction)) cancelMidiLearning();
+  if (learningKeyboardAction && !isControllerActionAvailable(learningKeyboardAction)) cancelKeyboardLearning();
   shareModeNote.textContent = `${isConcertMode ? "Live Concert" : "Recording Session"} markers`;
   if (!sharePanel.hidden) {
     shareToggleButton.setAttribute("aria-expanded", "true");
@@ -1994,8 +2098,8 @@ function setColorTheme(theme, persist = true) {
   }
 }
 
-function isMidiActionAvailable(action) {
-  return (sessionMode === "concert" ? concertMidiActions : recordingMidiActions).has(action);
+function isControllerActionAvailable(action) {
+  return (sessionMode === "concert" ? concertControllerActions : recordingControllerActions).has(action);
 }
 
 // Hide the history panel to give the tracker more room, or expand it again.
@@ -3157,7 +3261,7 @@ function handleMidiMessage(event) {
 
   if (heldMidiButtons.has(pressKey)) return;
   const matchedAction = Object.entries(midiMappings).find(([action, mapping]) =>
-    isMidiActionAvailable(action) &&
+    isControllerActionAvailable(action) &&
     mapping.inputId === event.target.id &&
     mapping.kind === kind &&
     mapping.channel === channel &&
@@ -3255,11 +3359,39 @@ midiMapButton.addEventListener("click", () => {
   const isOpen = !midiMapPanel.hidden;
   midiMapPanel.hidden = isOpen;
   midiMapButton.setAttribute("aria-expanded", String(!isOpen));
+  keyboardControllerPanel.hidden = true;
+  keyboardControllerButton.setAttribute("aria-expanded", "false");
   if (!isOpen) {
     dawSyncPanel.hidden = true;
     dawSyncButton.setAttribute("aria-expanded", "false");
   }
   if (isOpen) cancelMidiLearning();
+});
+
+keyboardControllerButton.addEventListener("click", () => {
+  closeToolsMenu();
+  const isOpen = !keyboardControllerPanel.hidden;
+  keyboardControllerPanel.hidden = isOpen;
+  keyboardControllerButton.setAttribute("aria-expanded", String(!isOpen));
+  midiMapPanel.hidden = true;
+  dawSyncPanel.hidden = true;
+  midiMapButton.setAttribute("aria-expanded", "false");
+  dawSyncButton.setAttribute("aria-expanded", "false");
+  cancelMidiLearning();
+  if (isOpen) cancelKeyboardLearning();
+  else showKeyboardMappings();
+});
+
+document.querySelectorAll("[data-keyboard-learn]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const action = button.dataset.keyboardLearn;
+    if (learningKeyboardAction === action) {
+      cancelKeyboardLearning();
+      keyboardControllerStatus.textContent = "Key learning canceled.";
+    } else {
+      beginKeyboardLearning(action);
+    }
+  });
 });
 
 dawSyncButton.addEventListener("click", () => {
@@ -3268,8 +3400,11 @@ dawSyncButton.addEventListener("click", () => {
   dawSyncPanel.hidden = isOpen;
   dawSyncButton.setAttribute("aria-expanded", String(!isOpen));
   midiMapPanel.hidden = true;
+  keyboardControllerPanel.hidden = true;
   midiMapButton.setAttribute("aria-expanded", "false");
+  keyboardControllerButton.setAttribute("aria-expanded", "false");
   cancelMidiLearning();
+  cancelKeyboardLearning();
 });
 
 document.querySelector("#daw-sync-close").addEventListener("click", () => {
@@ -3281,6 +3416,20 @@ document.querySelector("#midi-map-close").addEventListener("click", () => {
   midiMapPanel.hidden = true;
   midiMapButton.setAttribute("aria-expanded", "false");
   cancelMidiLearning();
+});
+
+document.querySelector("#keyboard-controller-close").addEventListener("click", () => {
+  keyboardControllerPanel.hidden = true;
+  keyboardControllerButton.setAttribute("aria-expanded", "false");
+  cancelKeyboardLearning();
+});
+
+document.querySelector("#keyboard-controller-clear").addEventListener("click", () => {
+  keyboardMappings = {};
+  try { localStorage.removeItem("takeTrackerKeyboardMappings"); } catch { /* In-memory mappings are still cleared. */ }
+  showKeyboardMappings();
+  cancelKeyboardLearning();
+  keyboardControllerStatus.textContent = "All keyboard controller mappings cleared.";
 });
 
 document.querySelector("#midi-clear-mappings").addEventListener("click", () => {
@@ -3447,7 +3596,23 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     return;
   }
+  if (learningKeyboardAction && !event.repeat) {
+    if (typing) return;
+    event.preventDefault();
+    learnKeyboardMapping(event);
+    return;
+  }
   if (typing || event.repeat || hasModifier) return;
+
+  const mappedKeyboardAction = Object.entries(keyboardMappings).find(([action, mapping]) =>
+    mapping?.code === event.code && isControllerActionAvailable(action)
+  )?.[0];
+  if (mappedKeyboardAction) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    runKeyboardControllerAction(mappedKeyboardAction, event.code);
+    return;
+  }
 
   if (key === "r") {
     event.preventDefault();
@@ -3484,6 +3649,7 @@ document.addEventListener("keydown", (event) => {
 
 document.addEventListener("keyup", (event) => {
   const key = event.key.toLowerCase();
+  if (keyboardStopCodes.delete(event.code)) finishStopHold("keyboard-controller");
   if (key === "d" || key === "b") {
     releaseBetaChordKey(key);
     return;
@@ -3535,6 +3701,7 @@ if (restoredSession && (markerLogs.concert.length || markerLogs.recording.length
   showToast("Saved markers restored · clock paused");
 }
 if (restoredSession) scheduleSessionBackup();
+updateBrowserControllerOptions();
 const savedThemeCookie = getThemeCookie();
 const initialTheme = savedThemeCookie || getLegacyThemePreference() || "dark";
 setColorTheme(initialTheme, false);
@@ -3544,6 +3711,7 @@ if (!savedThemeCookie && getLegacyThemePreference() && writeThemeCookie(initialT
 updateDisplay();
 updateDawProfileUi();
 showMidiMappings();
+showKeyboardMappings();
 renderDiagnosticLog();
 updateDiagnostics();
 logDiagnosticEvent("Diagnostics", "Developer diagnostics initialized. No marker or device identity data is collected.");

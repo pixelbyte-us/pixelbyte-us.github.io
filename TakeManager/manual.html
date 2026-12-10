@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#141517">
   <title>Take Tracker Manual</title>
   <script>try{const saved=document.cookie.split("; ").find(item=>item.startsWith("takeTrackerTheme="))?.split("=")[1]||localStorage.getItem("takeTrackerTheme");if(saved==="light"){document.documentElement.classList.add("light-theme");document.querySelector('meta[name="theme-color"]').content="#eee8df"}}catch{}</script>
-  <link rel="stylesheet" href="./style.css?v=71">
+  <link rel="stylesheet" href="./style.css?v=73">
   <style>
     .manual-shell {
       width:min(900px,calc(100% - 36px));
@@ -88,7 +88,7 @@
           <li>Use the marker buttons as pieces, takes, movements, intermissions, false takes, or noise occur.</li>
           <li>By default, the app’s clock begins the first time you press Record. Press Record again to pause or resume.</li>
           <li>Use <strong>Share</strong> in the top toolbar to export the current mode’s markers as CSV or Standard MIDI, a standalone silent WAV carrier with Sequoia audio markers, or (for REAPER) a native marker project.</li>
-          <li>Use <strong>Tools</strong> for MIDI controller mapping or optional DAW timecode sync. Web MIDI sync currently requires a supported desktop browser.</li>
+          <li>Use <strong>Tools</strong> for MIDI mapping where Web MIDI is supported, keyboard-controller setup on unsupported browsers, or optional DAW timecode sync.</li>
         </ol>
       </section>
 
@@ -175,6 +175,15 @@
           <li>Clear Mappings removes the stored mappings.</li>
         </ol>
         <p>Available marker actions adapt to the selected mode. Record and Stop are shared. The tracker itself still works with touch and keyboard controls if MIDI is unavailable.</p>
+        <h3>Keyboard-style Controllers On iOS</h3>
+        <p>Chrome and Safari on iPad/iPhone do not expose Web MIDI, so Tools hides MIDI Learn and DAW Timecode Sync there. Choose <strong>Keyboard Controller</strong> to map a USB or Bluetooth keypad, macro pad, or footswitch that sends standard keyboard events. This is a keyboard/HID route: a standard class-compliant USB MIDI controller will not appear unless it can also emulate a keyboard or uses a separate MIDI-to-keyboard converter.</p>
+        <ol>
+          <li>Connect the keyboard-style controller, open <strong>Tools → Keyboard Controller</strong>, and choose <strong>Learn</strong> beside an action.</li>
+          <li>Press a unique key on the device. Uncommon function keys such as F13–F24 or keypad keys are good candidates. Letters used by normal shortcuts, modifier combinations, and system-reserved keys are blocked or may not reach the page.</li>
+          <li>Mappings save in this browser. Keep the tracker page open and active while using the device. On-screen controls remain available.</li>
+          <li>Stop still requires a three-second hold. The device must keep the key held down until the hold completes; a short tap will cancel the stop.</li>
+        </ol>
+        <p>If a browser cannot use Web MIDI, a notice in Tools explains the limitation. On Android or desktop, MIDI Learn appears when the browser exposes Web MIDI and the page is secure. MIDI access is requested only after selecting Connect.</p>
       </section>
 
       <section class="manual-section" id="daw-sync">
@@ -242,7 +251,8 @@
         <p>Send both MTC and MMC for the clearest transport state. MMC Play and Stop explicitly control the recording light. When MMC has not arrived, advancing MTC acts as a fallback; stationary MTC does not indicate playback.</p>
         <h3>Browser Requirements And Troubleshooting</h3>
         <ul>
-          <li>On macOS, use a desktop browser with Web MIDI support, such as Chrome or Edge. Safari does not currently expose Web MIDI. Web MIDI requires HTTPS or localhost and browser permission; see <a href="https://developer.mozilla.org/en-US/docs/Web/API/Web_MIDI_API">the Web MIDI API reference</a>.</li>
+          <li>Web MIDI controls appear only when the browser exposes <code>navigator.requestMIDIAccess</code> and the page is secure. Chrome on iPad/iPhone uses WebKit and does not expose Web MIDI; use Keyboard Controller for a keyboard-emulating device. Desktop Chrome/Edge and supported Android Chrome can expose Web MIDI. See <a href="https://developer.mozilla.org/en-US/docs/Web/API/Web_MIDI_API">the Web MIDI API reference</a>.</li>
+          <li>If the Tools notice says HTTPS is required, open the secure site. If it says Web MIDI is unavailable, use touch or Keyboard Controller; do not troubleshoot MIDI permission in that browser.</li>
           <li>MIDI access is optional. Without it, the tracker remains usable by touch and keyboard.</li>
           <li>If the input list is empty, confirm the loopback port is running, the DAW is outputting to it, and reload the page after creating the port.</li>
           <li>If timecode appears but the recording light does not follow Play/Stop, verify MMC output and the selected input.</li>
