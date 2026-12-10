@@ -20,10 +20,12 @@ const sessionStartApplyButton = document.querySelector("#session-start-apply");
 const sessionStartClearButton = document.querySelector("#session-start-clear");
 const emptyState = document.querySelector("#empty-state");
 const markerLogs = { recording: [], concert: [] };
+const concertSkipEvents = [];
 const manualTimecodeSegments = new Map();
 const SESSION_BACKUP_KEY = "takeManagerSessionBackup";
 const SESSION_BACKUP_COOKIE = "takeTrackerSessionBackup";
-const SESSION_BACKUP_TTL_MS = 48 * 60 * 60 * 1000;
+const SESSION_COLLECTION_KEY = "takeManagerSavedSessions";
+const SESSION_BACKUP_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const statusText = document.querySelector("#status-text");
 const liveLabel = document.querySelector("#live-label");
 const historyState = document.querySelector("#history-state");
@@ -39,6 +41,9 @@ const modeToggleButton = document.querySelector("#mode-toggle-button");
 const themeToggleButton = document.querySelector("#theme-toggle");
 const sessionModeLabel = document.querySelector("#session-mode-label");
 const sessionTitle = document.querySelector("#session-title");
+const sessionNameInput = document.querySelector("#session-name");
+const savedSessionsList = document.querySelector("#saved-sessions-list");
+const newSessionButton = document.querySelector("#new-session-button");
 const takeCounter = document.querySelector("#take-counter");
 const counterLabel = document.querySelector("#counter-label");
 const markerReferenceHeading = document.querySelector("#marker-reference-heading");
@@ -47,6 +52,21 @@ const midiMapPanel = document.querySelector("#midi-map-panel");
 const toolsMenuButton = document.querySelector("#tools-menu-button");
 const toolsMenu = document.querySelector("#tools-menu");
 const freeRunFrameRateSelect = document.querySelector("#free-run-frame-rate");
+const mainFreeRunFrameRateSelect = document.querySelector("#main-free-run-frame-rate");
+const mainFreeRunRateControl = document.querySelector("#main-free-run-rate-control");
+const freeRunRateControl = document.querySelector("#free-run-rate-control");
+const freeRunRateHint = document.querySelector("#free-run-rate-hint");
+const retimeSessionButton = document.querySelector("#retime-session-button");
+const retimeDialog = document.querySelector("#retime-dialog");
+const retimeCloseButton = document.querySelector("#retime-close");
+const retimeFrameRateSelect = document.querySelector("#retime-frame-rate");
+const retimeCurrentSummary = document.querySelector("#retime-current-summary");
+const retimeMarkerCount = document.querySelector("#retime-marker-count");
+const retimePreviewText = document.querySelector("#retime-preview-text");
+const retimeDawNote = document.querySelector("#retime-daw-note");
+const retimeApplyButton = document.querySelector("#retime-apply");
+const retimeUndoButton = document.querySelector("#retime-undo");
+const retimeCancelButton = document.querySelector("#retime-cancel");
 const dawSyncButton = document.querySelector("#daw-sync-button");
 const dawSyncPanel = document.querySelector("#daw-sync-panel");
 const dawMidiInputSelect = document.querySelector("#daw-midi-input");
@@ -96,6 +116,9 @@ let sessionMode = "concert";
 let concertPieceNumber = 0;
 let concertMovementNumber = 0;
 let nextMarkerId = 1;
+let retimeUndo = null;
+let sessionMemories = [];
+let activeMemoryId = "";
 let toastTimeout;
 let betaChordHoldTimer = null;
 let betaChordActive = false;
@@ -200,8 +223,11 @@ const MTC_FRAME_RATES = [FRAME_RATES["24"], FRAME_RATES["25"], FRAME_RATES["29.9
 const FREE_RUN_FRAME_RATE_KEY = "takeTrackerFreeRunFrameRate";
 try {
   const savedFreeRunRate = localStorage.getItem(FREE_RUN_FRAME_RATE_KEY);
-  if (FRAME_RATES[savedFreeRunRate]) freeRunFrameRateSelect.value = savedFreeRunRate;
-} catch { /* The 25 fps default remains available when browser storage is blocked. */ }
+  if (FRAME_RATES[savedFreeRunRate]) {
+    freeRunFrameRateSelect.value = savedFreeRunRate;
+    mainFreeRunFrameRateSelect.value = savedFreeRunRate;
+  }
+} catch { /* The 30 fps default remains available when browser storage is blocked. */ }
 
 // Some local-file and private browsing modes block storage. MIDI should still
 // work for the open page even if the browser cannot remember its mappings.
@@ -276,7 +302,7 @@ function getElapsedTime() {
 
 // Free-run segments share the configured rate, latched on the first Record.
 function getConfiguredFreeRunFrameRate() {
-  return FRAME_RATES[freeRunFrameRateSelect?.value] || FRAME_RATES["25"];
+  return FRAME_RATES[freeRunFrameRateSelect?.value] || FRAME_RATES["30"];
 }
 
 function getLocalSessionFrameRate() {
@@ -361,6 +387,148 @@ function recalculateManualTimecodes() {
   if (!sharePanel.hidden) updateSequoiaSizeEstimate();
 }
 
+function convertFrameIndex(frameIndex, fromRate, toRate) {
+  if (!Number.isFinite(frameIndex) || !fromRate?.fps || !toRate?.fps) return null;
+  return Math.max(0, Math.round(frameIndex * toRate.fps / fromRate.fps));
+}
+
+function getRetimeableMarkers() {
+  return [...markerLogs.concert, ...markerLogs.recording]
+    .filter((marker) => marker.clockSource !== "daw" && Number.isFinite(marker.sessionElapsedMs ?? marker.elapsedMs))
+    .sort((a, b) => (a.sessionElapsedMs ?? a.elapsedMs) - (b.sessionElapsedMs ?? b.elapsedMs) || a.id - b.id);
+}
+
+function getRetimedMarkerFrame(marker, oldRate, newRate) {
+  const elapsedMs = marker.sessionElapsedMs ?? marker.elapsedMs;
+  const segment = marker.timeSegmentId === null ? null : manualTimecodeSegments.get(marker.timeSegmentId);
+  if (segment && segment.startFrame !== null && segment.startElapsedMs !== null) {
+    const newStartFrame = convertFrameIndex(segment.startFrame, segment.rate || oldRate, newRate);
+    return newStartFrame + Math.floor(Math.max(0, elapsedMs - segment.startElapsedMs) * newRate.fps / 1000);
+  }
+  if (sessionStartFrame !== null) {
+    const newStartFrame = convertFrameIndex(sessionStartFrame, oldRate, newRate);
+    return newStartFrame + Math.floor(Math.max(0, elapsedMs) * newRate.fps / 1000);
+  }
+  return Math.floor(Math.max(0, elapsedMs) * newRate.fps / 1000);
+}
+
+function updateRetimeDialog() {
+  if (!retimeDialog.open) return;
+  const oldRate = localSessionFrameRate || getConfiguredFreeRunFrameRate();
+  const newRate = FRAME_RATES[retimeFrameRateSelect.value] || oldRate;
+  const markers = getRetimeableMarkers();
+  const dawMarkerCount = [...markerLogs.concert, ...markerLogs.recording].filter((marker) => marker.clockSource === "daw").length;
+  retimeCurrentSummary.textContent = `Current free-run rate: ${oldRate.label}. ${markers.length} free-run marker${markers.length === 1 ? "" : "s"} across both histories.`;
+  retimeMarkerCount.textContent = `${markers.length} affected · ${dawMarkerCount} DAW-synced unchanged`;
+  retimeDawNote.textContent = dawMarkerCount
+    ? `${dawMarkerCount} DAW-synced marker${dawMarkerCount === 1 ? "" : "s"} keep captured timecode in history. Single-rate exports convert their absolute seconds to ${newRate.label} frame labels. Set the DAW project to that rate before importing. Retime does not correct clock drift or a wrong timeline start offset.`
+    : `Set the DAW project to ${newRate.label} before importing these markers. Retime does not correct clock drift or a wrong timeline start offset.`;
+  if (newRate.id === oldRate.id) {
+    retimePreviewText.textContent = "Choose a different frame rate to see the retime preview.";
+    retimeApplyButton.disabled = true;
+  } else {
+    retimeApplyButton.disabled = false;
+    if (!markers.length) {
+      retimePreviewText.textContent = "No free-run markers yet. Session and intermission anchors will still be converted.";
+    } else {
+      const first = markers[0];
+      const last = markers[markers.length - 1];
+      const oldLabel = (marker) => marker.timecode || formatElapsedTimecode(marker.elapsedMs, oldRate);
+      const newLabel = (marker) => frameIndexToTimecode(getRetimedMarkerFrame(marker, oldRate, newRate), newRate);
+      const firstChange = `${oldLabel(first)} → ${newLabel(first)}`;
+      const lastChange = `${oldLabel(last)} → ${newLabel(last)}`;
+      retimePreviewText.textContent = first === last
+        ? `Marker preview: ${firstChange}`
+        : `First: ${firstChange} · Last: ${lastChange}`;
+    }
+  }
+  retimeUndoButton.hidden = !retimeUndo;
+}
+
+function openRetimeDialog() {
+  if (!hasStarted || isRecording || activeDawInput) return;
+  retimeFrameRateSelect.value = getConfiguredFreeRunFrameRate().id;
+  updateRetimeDialog();
+  retimeDialog.showModal();
+  retimeFrameRateSelect.focus();
+}
+
+function captureRetimeUndoState() {
+  return {
+    rateId: (localSessionFrameRate || getConfiguredFreeRunFrameRate()).id,
+    configuredRateId: freeRunFrameRateSelect.value,
+    sessionStartFrame,
+    sessionStartTimecode,
+    segments: [...manualTimecodeSegments.values()].map((segment) => ({
+      markerId: segment.markerId,
+      startFrame: segment.startFrame,
+      startTimecode: segment.startTimecode,
+      rateId: segment.rate?.id ?? null
+    }))
+  };
+}
+
+function applySessionRetime() {
+  if (!hasStarted || isRecording || activeDawInput) return;
+  const oldRate = localSessionFrameRate || getConfiguredFreeRunFrameRate();
+  const newRate = FRAME_RATES[retimeFrameRateSelect.value];
+  if (!newRate || newRate.id === oldRate.id) return;
+
+  retimeUndo = captureRetimeUndoState();
+  if (sessionStartFrame !== null) {
+    sessionStartFrame = convertFrameIndex(sessionStartFrame, oldRate, newRate);
+    sessionStartTimecode = frameIndexToTimecode(sessionStartFrame, newRate);
+  }
+  for (const segment of manualTimecodeSegments.values()) {
+    if (segment.startFrame !== null) {
+      segment.startFrame = convertFrameIndex(segment.startFrame, segment.rate || oldRate, newRate);
+      segment.startTimecode = frameIndexToTimecode(segment.startFrame, newRate);
+    }
+    segment.rate = newRate;
+  }
+  localSessionFrameRate = newRate;
+  freeRunFrameRateSelect.value = newRate.id;
+  mainFreeRunFrameRateSelect.value = newRate.id;
+  try { localStorage.setItem(FREE_RUN_FRAME_RATE_KEY, newRate.id); } catch { /* The session rate remains updated for this saved session. */ }
+
+  recalculateManualTimecodes();
+  logDiagnosticEvent("Retime", `Free-run session retimed from ${oldRate.label} to ${newRate.label}; elapsed time preserved.`);
+  showToast(`Session retimed to ${newRate.label} · elapsed timing preserved`);
+  updateRetimeDialog();
+}
+
+function undoSessionRetime() {
+  if (!retimeUndo) return;
+  const undo = retimeUndo;
+  const restoredRate = rateById(undo.rateId) || getConfiguredFreeRunFrameRate();
+  const savedSegments = new Map((Array.isArray(undo.segments) ? undo.segments : []).map((segment) => [segment.markerId, segment]));
+  sessionStartFrame = Number.isFinite(undo.sessionStartFrame) ? undo.sessionStartFrame : null;
+  sessionStartTimecode = typeof undo.sessionStartTimecode === "string" ? undo.sessionStartTimecode : "";
+  for (const segment of manualTimecodeSegments.values()) {
+    const savedSegment = savedSegments.get(segment.markerId);
+    if (savedSegment) {
+      segment.startFrame = Number.isFinite(savedSegment.startFrame) ? savedSegment.startFrame : null;
+      segment.startTimecode = typeof savedSegment.startTimecode === "string" ? savedSegment.startTimecode : "";
+      segment.rate = rateById(savedSegment.rateId) || restoredRate;
+    } else {
+      if (segment.startFrame !== null) {
+        segment.startFrame = convertFrameIndex(segment.startFrame, segment.rate || localSessionFrameRate, restoredRate);
+        segment.startTimecode = frameIndexToTimecode(segment.startFrame, restoredRate);
+      }
+      segment.rate = restoredRate;
+    }
+  }
+  localSessionFrameRate = restoredRate;
+  freeRunFrameRateSelect.value = FRAME_RATES[undo.configuredRateId] ? undo.configuredRateId : restoredRate.id;
+  mainFreeRunFrameRateSelect.value = freeRunFrameRateSelect.value;
+  try { localStorage.setItem(FREE_RUN_FRAME_RATE_KEY, freeRunFrameRateSelect.value); } catch { /* The saved session rate remains restored. */ }
+  retimeUndo = null;
+  recalculateManualTimecodes();
+  logDiagnosticEvent("Retime", `Undid the last free-run session retime; restored ${restoredRate.label}.`);
+  showToast(`Retime undone · restored ${restoredRate.label}`);
+  updateRetimeDialog();
+}
+
 function applyManualSegmentTimecode(segment) {
   if (segment) recalculateManualTimecodes();
 }
@@ -392,6 +560,7 @@ function saveSessionStartTimecode() {
     }
     sessionStartFrame = nextFrame;
     sessionStartTimecode = frameIndexToTimecode(nextFrame, rate);
+    retimeUndo = null;
     sessionStartTimecodeError.hidden = true;
     sessionStartTimecodeError.textContent = "";
     recalculateManualTimecodes();
@@ -415,6 +584,7 @@ function clearSessionStartTimecode() {
   }
   sessionStartFrame = null;
   sessionStartTimecode = "";
+  retimeUndo = null;
   sessionStartTimecodeError.hidden = true;
   recalculateManualTimecodes();
   showToast("Session start cleared; all offsets shifted back");
@@ -484,9 +654,21 @@ function formatTimecodeRate(rate) {
 }
 
 function updateTimecodeRateLabel(rate) {
-  const displayRate = rate || selectedFrameRate() || localSessionFrameRate || FRAME_RATES["25"];
+  const displayRate = rate || localSessionFrameRate || (activeDawInput ? selectedFrameRate() : getConfiguredFreeRunFrameRate()) || FRAME_RATES["30"];
   timecodeRate.textContent = formatTimecodeRate(displayRate);
   timecodeRate.title = `Marker timecode uses ${displayRate.label}${displayRate.dropFrame ? " drop-frame" : ""} frames per second.`;
+  const hasLocalFreeRunSession = hasStarted && Boolean(localSessionFrameRate);
+  const canChooseFreeRunRate = !isRecording && !activeDawInput && !hasLocalFreeRunSession;
+  const canRetimeSession = !isRecording && !activeDawInput && hasLocalFreeRunSession;
+  timecodeRate.hidden = canChooseFreeRunRate || canRetimeSession;
+  mainFreeRunRateControl.hidden = !canChooseFreeRunRate;
+  retimeSessionButton.hidden = !canRetimeSession;
+  freeRunRateControl.hidden = isRecording || Boolean(activeDawInput);
+  freeRunRateHint.hidden = isRecording || Boolean(activeDawInput);
+  mainFreeRunFrameRateSelect.value = freeRunFrameRateSelect.value;
+  freeRunRateHint.textContent = hasLocalFreeRunSession
+    ? `Session locked at ${localSessionFrameRate.label} · use Retime to correct.`
+    : "Match DAW FPS before Record.";
 }
 
 function selectedFrameRate() {
@@ -1327,6 +1509,7 @@ function saveSecondHalfStartTimecode(markerId, input, error) {
     input.value = normalizeManualTimecode(input.value, segment.rate);
     segment.startFrame = parseManualTimecode(input.value, segment.rate);
     segment.startTimecode = frameIndexToTimecode(segment.startFrame, segment.rate);
+    retimeUndo = null;
     error.hidden = true;
     error.textContent = "";
     if (segment.startElapsedMs !== null) applyManualSegmentTimecode(segment);
@@ -1346,6 +1529,7 @@ function clearSecondHalfStartTimecode(markerId) {
   if (!segment) return;
   segment.startFrame = null;
   segment.startTimecode = "";
+  retimeUndo = null;
   if (segment.startElapsedMs !== null) applyManualSegmentTimecode(segment);
   else renderActiveMarkerLog();
   showToast("Second-half offset cleared; local elapsed time restored");
@@ -1402,6 +1586,62 @@ function markMovement() {
   concertMovementNumber += 1;
   addMarker("Movement", "↳", getConcertMarkerLabel());
   updateDisplay();
+}
+
+function skipConcertNumber(kind) {
+  if (!canAddMarkerNow()) return;
+  if (kind === "piece") {
+    concertPieceNumber += 1;
+    concertMovementNumber = 0;
+  } else {
+    if (concertPieceNumber === 0) concertPieceNumber = 1;
+    concertMovementNumber += 1;
+  }
+  // Keep numbering skips as private sequence events so recalculation and
+  // session recovery preserve the gap without creating a marker or export row.
+  concertSkipEvents.push({ id: nextMarkerId++, kind });
+  updateDisplay();
+  scheduleSessionBackup();
+  showToast(kind === "piece" ? `Skipped Piece ${concertPieceNumber} · no marker added` : "Skipped movement · no marker added");
+}
+
+function bindLongPressMarkerAction(button, action, skipAction) {
+  let holdTimer = null;
+  let longPressDidSkip = false;
+  const clearHold = (cancelSkip = false) => {
+    window.clearTimeout(holdTimer);
+    holdTimer = null;
+    button.classList.remove("long-pressing");
+    if (cancelSkip) longPressDidSkip = false;
+  };
+
+  button.addEventListener("pointerdown", (event) => {
+    if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+    clearHold(true);
+    button.classList.add("long-pressing");
+    try { button.setPointerCapture(event.pointerId); } catch { /* Capture is optional. */ }
+    holdTimer = window.setTimeout(() => {
+      holdTimer = null;
+      longPressDidSkip = true;
+      button.classList.remove("long-pressing");
+      button.classList.add("long-press-complete");
+      window.setTimeout(() => button.classList.remove("long-press-complete"), 350);
+      skipAction();
+    }, 2000);
+  });
+  button.addEventListener("pointerup", () => clearHold());
+  button.addEventListener("pointercancel", () => clearHold(true));
+  button.addEventListener("lostpointercapture", () => clearHold());
+  button.addEventListener("contextmenu", (event) => event.preventDefault());
+  button.addEventListener("click", (event) => {
+    if (longPressDidSkip) {
+      longPressDidSkip = false;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
+    action();
+  });
 }
 
 function markIntermission() {
@@ -1469,23 +1709,30 @@ function getThemeCookie() {
 }
 
 let sessionBackupTimeout = null;
+let sessionStorageWarningShown = false;
 
 function scheduleSessionBackup() {
   window.clearTimeout(sessionBackupTimeout);
   sessionBackupTimeout = window.setTimeout(saveSessionBackup, 150);
 }
 
-function saveSessionBackup() {
-  const savedAt = Date.now();
-  const backup = {
-    version: 1,
+function createSessionMemoryId() {
+  return window.crypto?.randomUUID?.() || `session-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function createSessionSnapshot(savedAt = Date.now()) {
+  return {
+    version: 2,
     savedAt,
     expiresAt: savedAt + SESSION_BACKUP_TTL_MS,
     sessionMode,
+    sessionName: sessionNameInput.value.slice(0, 80),
     hasStarted,
     // Save the current reading, then always restore paused after a reload.
     elapsedMs: getElapsedTime(),
     markerLogs,
+    concertSkipEvents,
+    retimeUndo,
     nextMarkerId,
     localSessionFrameRateId: localSessionFrameRate?.id ?? null,
     sessionStartFrame,
@@ -1498,29 +1745,71 @@ function saveSessionBackup() {
     currentManualSegmentId,
     pendingManualSegmentId
   };
-
-  try {
-    localStorage.setItem(SESSION_BACKUP_KEY, JSON.stringify(backup));
-    const secure = window.location.protocol === "https:" ? "; Secure" : "";
-    document.cookie = `${SESSION_BACKUP_COOKIE}=1; Max-Age=172800; Path=/; SameSite=Lax${secure}`;
-  } catch {
-    // Keep the live session usable if browser storage is full or unavailable.
-  }
 }
 
-function restoreSessionBackup() {
-  let backup;
-  try {
-    backup = JSON.parse(localStorage.getItem(SESSION_BACKUP_KEY) || "null");
-  } catch {
-    backup = null;
-  }
-  if (!backup || backup.version !== 1 || !Number.isFinite(backup.expiresAt) || backup.expiresAt <= Date.now()) {
-    try { localStorage.removeItem(SESSION_BACKUP_KEY); } catch { /* Storage may be unavailable. */ }
-    document.cookie = `${SESSION_BACKUP_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax`;
-    return false;
-  }
+function sessionMemoryLabel(memory, duplicateIndex = 0) {
+  const name = String(memory.name ?? "").trim() || "Untitled Session";
+  const date = new Date(memory.updatedAt || Date.now());
+  const stamp = date.toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+  const suffix = ` · ${stamp}${duplicateIndex ? ` (${duplicateIndex + 1})` : ""}`;
+  return `${name.slice(0, Math.max(1, 80 - suffix.length))}${suffix}`;
+}
 
+function renderSessionMemorySelector() {
+  const fragment = document.createDocumentFragment();
+  const memories = sessionMemories.slice().sort((a, b) => b.updatedAt - a.updatedAt);
+  const labelCounts = new Map();
+  for (const memory of memories) {
+    const option = document.createElement("option");
+    const baseLabel = sessionMemoryLabel(memory);
+    const duplicateIndex = labelCounts.get(baseLabel) || 0;
+    labelCounts.set(baseLabel, duplicateIndex + 1);
+    const label = duplicateIndex ? sessionMemoryLabel(memory, duplicateIndex) : baseLabel;
+    option.value = label;
+    option.label = label;
+    option.dataset.memoryId = memory.id;
+    if (memory.id === activeMemoryId) option.dataset.active = "true";
+    fragment.append(option);
+  }
+  savedSessionsList.replaceChildren(fragment);
+}
+
+function saveSessionBackup() {
+  const savedAt = Date.now();
+  if (!activeMemoryId) activeMemoryId = createSessionMemoryId();
+  const snapshot = createSessionSnapshot(savedAt);
+  const name = sessionNameInput.value.slice(0, 80);
+  sessionMemories = sessionMemories.filter((memory) => memory.id !== activeMemoryId && memory.expiresAt > savedAt);
+  sessionMemories.push({
+    id: activeMemoryId,
+    name,
+    updatedAt: savedAt,
+    expiresAt: savedAt + SESSION_BACKUP_TTL_MS,
+    snapshot
+  });
+
+  try {
+    localStorage.setItem(SESSION_COLLECTION_KEY, JSON.stringify({ version: 1, activeSessionId: activeMemoryId, sessions: sessionMemories }));
+    localStorage.removeItem(SESSION_BACKUP_KEY);
+    sessionStorageWarningShown = false;
+  } catch {
+    // Preserve the previous on-disk collection and tell the operator that the
+    // latest changes are only in memory until browser storage is available.
+    if (!sessionStorageWarningShown) {
+      sessionStorageWarningShown = true;
+      logDiagnosticEvent("Session storage", "Could not save session memories to browser storage. The latest changes are only in memory until storage is available.");
+      showToast("Session save failed · browser storage may be full");
+    }
+  }
+  try {
+    const secure = window.location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `${SESSION_BACKUP_COOKIE}=1; Max-Age=604800; Path=/; SameSite=Lax${secure}`;
+  } catch { /* Local storage is the marker-data store; the cookie is only a small expiry hint. */ }
+  renderSessionMemorySelector();
+}
+
+function applySessionSnapshot(backup) {
+  if (!backup || ![1, 2].includes(backup.version)) return false;
   const restoreMarkers = (markers) => Array.isArray(markers)
     ? markers.filter((marker) => marker && Number.isFinite(marker.id) && typeof marker.type === "string")
       .map((marker) => ({
@@ -1532,7 +1821,14 @@ function restoreSessionBackup() {
 
   markerLogs.recording = restoreMarkers(backup.markerLogs?.recording);
   markerLogs.concert = restoreMarkers(backup.markerLogs?.concert);
+  concertSkipEvents.splice(0, concertSkipEvents.length, ...(Array.isArray(backup.concertSkipEvents)
+    ? backup.concertSkipEvents.filter((event) => event && Number.isFinite(event.id) && ["piece", "movement"].includes(event.kind))
+    : []));
+  retimeUndo = backup.retimeUndo && typeof backup.retimeUndo === "object" && rateById(backup.retimeUndo.rateId)
+    ? backup.retimeUndo
+    : null;
   sessionMode = backup.sessionMode === "recording" ? "recording" : "concert";
+  sessionNameInput.value = typeof backup.sessionName === "string" ? backup.sessionName.slice(0, 80) : "";
   hasStarted = Boolean(backup.hasStarted);
   isRecording = false;
   elapsedBeforeRun = Number.isFinite(backup.elapsedMs) ? Math.max(0, backup.elapsedMs) : 0;
@@ -1555,11 +1851,86 @@ function restoreSessionBackup() {
   sessionStartTimecode = typeof backup.sessionStartTimecode === "string" ? backup.sessionStartTimecode : "";
   currentManualSegmentId = Number.isFinite(backup.currentManualSegmentId) ? backup.currentManualSegmentId : null;
   pendingManualSegmentId = Number.isFinite(backup.pendingManualSegmentId) ? backup.pendingManualSegmentId : null;
-  const markerIds = [...markerLogs.recording, ...markerLogs.concert].map((marker) => marker.id);
+  const markerIds = [...markerLogs.recording, ...markerLogs.concert, ...concertSkipEvents].map((item) => item.id);
   nextMarkerId = Math.max(Number.isFinite(backup.nextMarkerId) ? backup.nextMarkerId : 1, ...markerIds.map((id) => id + 1));
   recalculateRecordingMarkers();
   recalculateConcertMarkers();
   return true;
+}
+
+function restoreSessionBackup() {
+  const now = Date.now();
+  let collection;
+  try {
+    collection = JSON.parse(localStorage.getItem(SESSION_COLLECTION_KEY) || "null");
+  } catch {
+    collection = null;
+  }
+  sessionMemories = Array.isArray(collection?.sessions)
+    ? collection.sessions.filter((memory) => memory && typeof memory.id === "string" && Number.isFinite(memory.expiresAt) && memory.expiresAt > now && [1, 2].includes(memory.snapshot?.version))
+    : [];
+
+  if (!sessionMemories.length) {
+    let legacyBackup;
+    try { legacyBackup = JSON.parse(localStorage.getItem(SESSION_BACKUP_KEY) || "null"); } catch { legacyBackup = null; }
+    if (legacyBackup && Number.isFinite(legacyBackup.expiresAt) && legacyBackup.expiresAt > now) {
+      activeMemoryId = createSessionMemoryId();
+      sessionMemories = [{
+        id: activeMemoryId,
+        name: typeof legacyBackup.sessionName === "string" ? legacyBackup.sessionName : "",
+        updatedAt: legacyBackup.savedAt || now,
+        expiresAt: now + SESSION_BACKUP_TTL_MS,
+        snapshot: legacyBackup
+      }];
+    }
+  }
+
+  if (!sessionMemories.length) {
+    activeMemoryId = createSessionMemoryId();
+    sessionMemories = [{ id: activeMemoryId, name: "", updatedAt: now, expiresAt: now + SESSION_BACKUP_TTL_MS, snapshot: null }];
+    renderSessionMemorySelector();
+    return false;
+  }
+
+  activeMemoryId = sessionMemories.some((memory) => memory.id === collection?.activeSessionId)
+    ? collection.activeSessionId
+    : sessionMemories[0].id;
+  const activeMemory = sessionMemories.find((memory) => memory.id === activeMemoryId);
+  const restored = applySessionSnapshot(activeMemory.snapshot);
+  renderSessionMemorySelector();
+  return restored;
+}
+
+function createNewSessionMemory() {
+  saveSessionBackup();
+  activeMemoryId = createSessionMemoryId();
+  resetSession();
+  saveSessionBackup();
+  renderSessionMemorySelector();
+  sessionNameInput.focus();
+  showToast("New session started · previous session saved");
+}
+
+function switchSessionMemory(memoryId) {
+  const target = sessionMemories.find((memory) => memory.id === memoryId);
+  if (!target) return;
+  if (target.id === activeMemoryId) {
+    sessionNameInput.value = String(target.name ?? "");
+    return;
+  }
+  saveSessionBackup();
+  cancelStopHold();
+  isRecording = false;
+  void syncScreenWakeLock();
+  activeMemoryId = target.id;
+  if (!applySessionSnapshot(target.snapshot)) {
+    resetSession();
+    sessionNameInput.value = target.name;
+  }
+  updateSessionModeUi();
+  renderSessionMemorySelector();
+  scheduleSessionBackup();
+  showToast(`Session loaded · ${sessionNameInput.value.trim() || "Untitled Session"}`);
 }
 
 window.addEventListener("pagehide", () => {
@@ -1722,7 +2093,7 @@ function getDiagnosticSnapshot() {
     `MMC / SysEx: ${sysexState}`,
     `Marker clock: ${clockState}`,
     `Largest recent display refresh gap: ${clockRefreshGaps.length ? `${Math.round(Math.max(...clockRefreshGaps))} ms` : "not sampled"} (display responsiveness only; not clock drift)`,
-    `Frame-rate setting: ${activeSegment?.rate.label || localSessionFrameRate?.label || (activeDawInput ? selectedFrameRate()?.label : getConfiguredFreeRunFrameRate().label) || "25 fps default"}`,
+    `Frame-rate setting: ${activeSegment?.rate.label || localSessionFrameRate?.label || (activeDawInput ? selectedFrameRate()?.label : getConfiguredFreeRunFrameRate().label) || "30 fps default"}`,
     "Privacy: marker names, marker history, MIDI device names, and device identifiers are excluded.",
     "Recent technical events:",
     ...(diagnosticEvents.length ? diagnosticEvents.slice(0, 30).slice().reverse().map((event) => `${event.time} [${event.category}] ${event.message}`) : ["None"])
@@ -1792,7 +2163,7 @@ function updateDiagnostics() {
     : `${activeSegment?.startFrame != null ? "Manual anchor" : "Free-run"} · monotonic · UI gap ${refreshGap} ms · ${wakeLabel} · DAW drift unmeasured`;
   const driftWarning = lastMtcDriftEstimate?.runId === mtcDriftRunId && lastMtcDriftEstimate?.rateId === currentRateId && Math.abs(lastMtcDriftEstimate.projectedFrames) > 1.5;
   setDiagnostic("clock", activeDawInput ? latestDawPosition === null || dawNeedsRelock ? "waiting" : timecodeState === "lost" ? "lost" : driftWarning ? "warning" : "connected" : localClockState, clockLabel);
-  const exportRate = activeSegment?.rate.label || localSessionFrameRate?.label || (activeDawInput ? selectedFrameRate()?.label : getConfiguredFreeRunFrameRate().label) || "25 fps default";
+  const exportRate = activeSegment?.rate.label || localSessionFrameRate?.label || (activeDawInput ? selectedFrameRate()?.label : getConfiguredFreeRunFrameRate().label) || "30 fps default";
   setDiagnostic("export", "ready", `Pro Tools SMPTE ${exportRate} · REAPER MIDI 120 BPM / 960 PPQ · REAPER CSV ${exportRate}`);
 
   const browserSummary = document.querySelector("#diag-browser-compat");
@@ -1811,6 +2182,7 @@ document.querySelector("#diagnostics-clear").addEventListener("click", () => {
 // Clear the current take list and return the clock to zero.
 function resetSession() {
   cancelStopHold();
+  sessionNameInput.value = "";
   isRecording = Boolean(activeDawInput && dawTransportPlaying);
   hasStarted = Boolean(activeDawInput && latestDawPosition !== null);
   elapsedBeforeRun = 0;
@@ -1823,11 +2195,13 @@ function resetSession() {
   sessionStartFrame = null;
   sessionStartTimecode = "";
   localSessionFrameRate = null;
+  retimeUndo = null;
   currentManualSegmentId = null;
   pendingManualSegmentId = null;
   nextMarkerId = 1;
   markerLogs.recording = [];
   markerLogs.concert = [];
+  concertSkipEvents.length = 0;
   renderActiveMarkerLog();
   updateDisplay();
   scheduleSessionBackup();
@@ -1862,7 +2236,24 @@ function recalculateConcertMarkers() {
   let pieceNumber = 0;
   let movementNumber = 0;
 
-  for (const marker of getMarkersChronologically(markerLogs.concert)) {
+  const numberingEvents = [
+    ...markerLogs.concert.map((marker) => ({ id: marker.id, marker })),
+    ...concertSkipEvents.map((event) => ({ id: event.id, skip: event }))
+  ].sort((left, right) => left.id - right.id);
+
+  for (const event of numberingEvents) {
+    if (event.skip) {
+      if (event.skip.kind === "piece") {
+        pieceNumber += 1;
+        movementNumber = 0;
+      } else {
+        if (pieceNumber === 0) pieceNumber = 1;
+        movementNumber += 1;
+      }
+      continue;
+    }
+
+    const marker = event.marker;
     if (marker.type === "New piece") {
       pieceNumber += 1;
       movementNumber = 0;
@@ -1910,13 +2301,56 @@ function getExportDate() {
   return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
 }
 
-function getExportStem() {
-  const modeName = sessionMode === "concert" ? "live-concert" : "recording-session";
-  return `${getExportDate()}-${modeName}`;
+function getExportFilenameStem(exportType) {
+  const sessionName = sessionNameInput.value
+    .normalize("NFKC")
+    .trim()
+    .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, " ")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^\.+|\.+$/g, "")
+    .slice(0, 72)
+    .replace(/[. -]+$/g, "");
+  const date = getExportDate();
+  const base = sessionName ? `${sessionName}-${date}` : date;
+  return `${base}-${exportType}`;
 }
 
 function csvCell(value) {
   return `"${String(value ?? "").replaceAll('"', '""')}"`;
+}
+
+function getPieceReferenceParts(reference) {
+  const match = /^(\d+)(?:\s*·\s*([IVXLCDM]+))?$/.exec(String(reference ?? ""));
+  return { pieceNumber: match?.[1] || "", movementRoman: match?.[2] || "" };
+}
+
+function romanNumeralToNumber(roman) {
+  const values = { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 };
+  let total = 0;
+  let previous = 0;
+  for (const numeral of roman) {
+    const value = values[numeral] || 0;
+    total += value < previous ? -value : value;
+    previous = value;
+  }
+  return total;
+}
+
+function formatConcertPieceExportName(marker) {
+  const { pieceNumber, movementRoman } = getPieceReferenceParts(marker.reference);
+  if (!pieceNumber) return "Piece";
+
+  if (marker.type === "Movement") {
+    const movementNumber = romanNumeralToNumber(movementRoman) + 1;
+    return `Piece ${pieceNumber} - ${toRomanNumeral(movementNumber)}`;
+  }
+
+  const hasMovements = markerLogs.concert.some((candidate) => {
+    if (candidate.type !== "Movement") return false;
+    return getPieceReferenceParts(candidate.reference).pieceNumber === pieceNumber;
+  });
+  return `Piece ${pieceNumber}${hasMovements ? " - I" : ""}`;
 }
 
 // Use mode-specific columns and preserve millisecond timecode in each row.
@@ -1946,13 +2380,14 @@ function buildMarkerCsv() {
       continue;
     }
 
-    const referenceMatch = marker.type === "Noise" ? null : /^(\d+)(?:\s*·\s*(.+))?$/.exec(marker.reference);
-    const pieceNumber = referenceMatch?.[1] || "";
-    const movement = referenceMatch?.[2] || "";
-    const pieceLabel = movement ? `${pieceNumber}.${movement}` : pieceNumber;
+    const pieceLabel = marker.type === "New piece" || marker.type === "Movement"
+      ? formatConcertPieceExportName(marker).replace(/^Piece\s*/, "")
+      : marker.type === "Noise" || marker.type === "Intermission"
+        ? ""
+        : getPieceReferenceParts(marker.reference).pieceNumber;
     rows.push([
       timecode,
-      formatMarkerType(marker.type),
+      marker.type === "New piece" ? "Piece" : formatMarkerType(marker.type),
       pieceLabel
     ]);
   }
@@ -1971,9 +2406,8 @@ function formatMidiMarkerName(marker) {
     return formatMarkerType(marker.type);
   }
 
-  if (marker.type === "New piece") return `New Piece ${marker.reference}`;
-  if (marker.type === "Movement") return `Movement ${marker.reference.replace(" · ", "-")}`;
-  if (marker.type === "Intermission") return `Intermission ${marker.reference.replace(" · ", "-")}`;
+  if (marker.type === "New piece" || marker.type === "Movement") return formatConcertPieceExportName(marker);
+  if (marker.type === "Intermission") return "Intermission";
   return formatMarkerType(marker.type);
 }
 
@@ -2019,9 +2453,11 @@ function getExportTimeline(rate) {
 }
 
 function getExportFrameRate() {
+  const hasFreeRunMarkers = markerLogs[sessionMode].some((marker) => marker.clockSource !== "daw");
+  if (hasFreeRunMarkers && localSessionFrameRate) return localSessionFrameRate;
   const savedMarker = markerLogs[sessionMode].find((marker) => marker.frameRateId || marker.frameRateCode != null);
   const savedMarkerRate = rateById(savedMarker?.frameRateId) || rateFromCode(savedMarker?.frameRateCode);
-  return savedMarkerRate || localSessionFrameRate || (activeDawInput ? selectedFrameRate() : getConfiguredFreeRunFrameRate()) || FRAME_RATES["25"];
+  return savedMarkerRate || localSessionFrameRate || (activeDawInput ? selectedFrameRate() : getConfiguredFreeRunFrameRate()) || FRAME_RATES["30"];
 }
 
 function midiTrackChunk(trackBytes) {
@@ -2243,15 +2679,14 @@ function buildReaperMarkerProject() {
 }
 
 async function makeExportFile(kind) {
-  const stem = getExportStem();
-  if (kind === "csv") return new File([buildMarkerCsv()], `${stem}.csv`, { type: "text/csv;charset=utf-8" });
-  if (kind === "reaper-csv") return new File([buildReaperMarkerCsv()], `${stem}-reaper-markers.csv`, { type: "text/csv;charset=utf-8" });
-  if (kind === "reaper-midi") return new File([buildReaperMidi()], `${stem}-reaper-midi.mid`, { type: "audio/midi" });
-  if (kind === "reaper") return new File([buildReaperMarkerProject()], `${stem}.rpp`, { type: "text/plain;charset=utf-8" });
+  if (kind === "csv") return new File([buildMarkerCsv()], `${getExportFilenameStem("marker-list")}.csv`, { type: "text/csv;charset=utf-8" });
+  if (kind === "reaper-csv") return new File([buildReaperMarkerCsv()], `${getExportFilenameStem("reaper-markers")}.csv`, { type: "text/csv;charset=utf-8" });
+  if (kind === "reaper-midi") return new File([buildReaperMidi()], `${getExportFilenameStem("reaper-midi")}.mid`, { type: "audio/midi" });
+  if (kind === "reaper") return new File([buildReaperMarkerProject()], `${getExportFilenameStem("reaper-project")}.rpp`, { type: "text/plain;charset=utf-8" });
   if (kind === "sequoia-audio") {
-    return new File([buildSequoiaAudioMarkerWav()], `${stem}-sequoia-silent-markers.wav`, { type: "audio/wav" });
+    return new File([buildSequoiaAudioMarkerWav()], `${getExportFilenameStem("sequoia-markers")}.wav`, { type: "audio/wav" });
   }
-  return new File([buildSmpteMidi()], `${stem}.mid`, { type: "audio/midi" });
+  return new File([buildSmpteMidi()], `${getExportFilenameStem("pro-tools-midi")}.mid`, { type: "audio/midi" });
 }
 
 function downloadExportFile(file) {
@@ -2750,8 +3185,13 @@ dawFrameRateOverride.addEventListener("change", () => {
     renderActiveMarkerLog();
   }
 });
-freeRunFrameRateSelect.addEventListener("change", () => {
-  const rate = getConfiguredFreeRunFrameRate();
+function setConfiguredFreeRunFrameRate(value) {
+  if (!FRAME_RATES[value]) return;
+  const clearedRetimeUndo = Boolean(retimeUndo);
+  retimeUndo = null;
+  freeRunFrameRateSelect.value = value;
+  mainFreeRunFrameRateSelect.value = value;
+  const rate = FRAME_RATES[value];
   try { localStorage.setItem(FREE_RUN_FRAME_RATE_KEY, rate.id); } catch { /* The current selection remains usable until the page closes. */ }
   if (localSessionFrameRate) {
     showToast(`Rate locked at ${localSessionFrameRate.label}; reset to use ${rate.label}`);
@@ -2761,6 +3201,18 @@ freeRunFrameRateSelect.addEventListener("change", () => {
   }
   closeToolsMenu();
   updateDiagnostics();
+  if (clearedRetimeUndo) scheduleSessionBackup();
+}
+freeRunFrameRateSelect.addEventListener("change", () => setConfiguredFreeRunFrameRate(freeRunFrameRateSelect.value));
+mainFreeRunFrameRateSelect.addEventListener("change", () => setConfiguredFreeRunFrameRate(mainFreeRunFrameRateSelect.value));
+retimeSessionButton.addEventListener("click", openRetimeDialog);
+retimeFrameRateSelect.addEventListener("change", updateRetimeDialog);
+retimeApplyButton.addEventListener("click", applySessionRetime);
+retimeUndoButton.addEventListener("click", undoSessionRetime);
+retimeCancelButton.addEventListener("click", () => retimeDialog.close());
+retimeCloseButton.addEventListener("click", () => retimeDialog.close());
+retimeDialog.addEventListener("click", (event) => {
+  if (event.target === retimeDialog) retimeDialog.close();
 });
 dawFrameOffset.addEventListener("input", () => {
   dawMarkerOffsetFrames = Math.max(-100, Math.min(100, Math.trunc(Number(dawFrameOffset.value) || 0)));
@@ -2891,8 +3343,8 @@ stopButton.addEventListener("blur", () => {
 window.addEventListener("blur", handleWindowBlur);
 document.querySelector("#take-button").addEventListener("click", markTake);
 document.querySelector("#false-button").addEventListener("click", markFalseTake);
-document.querySelector("#piece-button").addEventListener("click", markNewPiece);
-document.querySelector("#movement-button").addEventListener("click", markMovement);
+bindLongPressMarkerAction(document.querySelector("#piece-button"), markNewPiece, () => skipConcertNumber("piece"));
+bindLongPressMarkerAction(document.querySelector("#movement-button"), markMovement, () => skipConcertNumber("movement"));
 document.querySelector("#intermission-button").addEventListener("click", markIntermission);
 document.querySelector("#noise-button").addEventListener("click", markNoise);
 sessionStartTimecodeInput.addEventListener("input", () => {
@@ -2907,8 +3359,17 @@ sessionStartClearButton.addEventListener("click", clearSessionStartTimecode);
 logToggle.addEventListener("click", toggleHistory);
 
 document.querySelector("#reset-button").addEventListener("click", () => {
-  if (window.confirm("Reset both marker histories, counters, and the saved 48-hour backup?")) resetSession();
+  if (window.confirm("Reset this session’s marker histories, name, counters, and offsets? Other saved sessions will remain available.")) resetSession();
 });
+sessionNameInput.addEventListener("input", () => {
+  const selectedMemory = [...savedSessionsList.options].find((option) => option.value === sessionNameInput.value);
+  if (selectedMemory?.dataset.memoryId) {
+    switchSessionMemory(selectedMemory.dataset.memoryId);
+    return;
+  }
+  scheduleSessionBackup();
+});
+newSessionButton.addEventListener("click", createNewSessionMemory);
 
 betaPanelCloseButton.addEventListener("click", closeBetaPanel);
 betaPanelFooterCloseButton.addEventListener("click", closeBetaPanel);
@@ -3073,6 +3534,7 @@ updateSessionModeUi();
 if (restoredSession && (markerLogs.concert.length || markerLogs.recording.length)) {
   showToast("Saved markers restored · clock paused");
 }
+if (restoredSession) scheduleSessionBackup();
 const savedThemeCookie = getThemeCookie();
 const initialTheme = savedThemeCookie || getLegacyThemePreference() || "dark";
 setColorTheme(initialTheme, false);
