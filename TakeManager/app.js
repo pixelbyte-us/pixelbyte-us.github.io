@@ -10,7 +10,7 @@
 // Keep this metadata aligned with the Developer version strip and dated notes.
 const APP_VERSION = "Beta 1.4";
 const APP_VERSION_DATE = "2026-12-10";
-const APP_CHANGE_NOTE = "feat: prevent screen sleep while tracker is visible";
+const APP_CHANGE_NOTE = "fix: diagnose and retry screen-wake requests";
 const REPORT_SCHEMA = "db-labs-take-tracker-reliability";
 const REPORT_SCHEMA_VERSION = 1;
 
@@ -199,6 +199,9 @@ let sessionStartTimecode = "";
 let screenWakeLock = null;
 let screenWakeLockRequest = null;
 let screenWakeLockState = "idle";
+let screenWakeLockLastError = null;
+const screenWakeLockEvents = [];
+const SCREEN_WAKE_EVENT_LIMIT = 20;
 let clockRefreshLastAt = performance.now();
 const clockRefreshGaps = [];
 let clockRefreshGapCount = 0;
@@ -1240,16 +1243,35 @@ function sampleMtcClockDrift(frameIndex, at, rate) {
 }
 
 // A Screen Wake Lock keeps the display from idling; it is not background runtime.
+function recordScreenWakeLockEvent(state, error = null, detail = "") {
+  const issue = error ? {
+    name: String(error.name || "Error"),
+    message: String(error.message || error).slice(0, 300)
+  } : null;
+  const event = { at: Date.now(), state, ...(issue || {}), ...(detail ? { detail } : {}) };
+  screenWakeLockEvents.push(event);
+  if (screenWakeLockEvents.length > SCREEN_WAKE_EVENT_LIMIT) screenWakeLockEvents.shift();
+  if (issue) screenWakeLockLastError = { ...issue, at: event.at };
+
+  const description = issue
+    ? `${state}: ${issue.name}${issue.message ? ` · ${issue.message}` : ""}`
+    : `${state}${detail ? `: ${detail}` : ""}`;
+  logDiagnosticEvent("Screen Sleep", description);
+}
+
 function renderMainWakeLockStatus() {
   if (!screenWakeIndicator || !screenWakeLabel) return;
   const state = screenWakeLockState;
+  const unavailableReason = screenWakeLockLastError
+    ? `${screenWakeLockLastError.name}${screenWakeLockLastError.message ? ` · ${screenWakeLockLastError.message}` : ""}`
+    : "Check device power and Auto-Lock settings.";
   const status = {
     idle: ["requesting", "CHECKING", "Checking whether this browser can prevent screen sleep while the tracker is visible."],
     requesting: ["requesting", "REQUESTING", "Requesting screen-sleep prevention while this page is visible."],
     active: ["active", "SLEEP PREVENTED", "The browser granted screen-sleep prevention. It releases when this page is hidden and cannot prevent background suspension."],
     suspended: ["warning", "BACKGROUND", "The browser releases screen-sleep prevention when this page is hidden. Return here to request it again."],
     unsupported: ["unavailable", "UNSUPPORTED", "This browser does not support screen-sleep prevention. Adjust the device Auto-Lock settings if needed."],
-    unavailable: ["unavailable", "UNAVAILABLE", "The browser could not keep screen sleep prevented. Check device power or Auto-Lock settings."],
+    unavailable: ["unavailable", "UNAVAILABLE", `The browser could not prevent screen sleep. ${unavailableReason}`],
     released: ["idle", "NOT ACTIVE", "Screen-sleep prevention is not active."]
   }[state] || ["idle", "NOT ACTIVE", "Screen-sleep prevention is not active."];
   const [visualState, label, explanation] = status;
@@ -1263,7 +1285,7 @@ function renderMainWakeLockStatus() {
   screenWakeIndicator.title = explanation;
 }
 
-async function syncScreenWakeLock() {
+async function syncScreenWakeLock({ userInitiated = false } = {}) {
   if (document.visibilityState !== "visible") {
     if (screenWakeLock) {
       const lock = screenWakeLock;
@@ -1283,13 +1305,14 @@ async function syncScreenWakeLock() {
   if (!navigator.wakeLock?.request) {
     if (screenWakeLockState !== "unsupported") {
       screenWakeLockState = "unsupported";
+      recordScreenWakeLockEvent("unsupported", { name: "NotSupportedError", message: "navigator.wakeLock.request is unavailable." });
       renderClockRecoveryStatus();
       renderMainWakeLockStatus();
       updateDiagnostics();
     }
     return;
   }
-  if (screenWakeLock || screenWakeLockRequest || screenWakeLockState === "unsupported" || screenWakeLockState === "unavailable") return;
+  if (screenWakeLock || screenWakeLockRequest || screenWakeLockState === "unsupported" || (screenWakeLockState === "unavailable" && !userInitiated)) return;
 
   screenWakeLockState = "requesting";
   renderMainWakeLockStatus();
@@ -1305,16 +1328,21 @@ async function syncScreenWakeLock() {
     }
     screenWakeLock = lock;
     screenWakeLockState = "active";
+    recordScreenWakeLockEvent("granted");
     lock.addEventListener("release", () => {
       if (screenWakeLock !== lock) return;
       screenWakeLock = null;
       screenWakeLockState = document.visibilityState === "visible" ? "unavailable" : "suspended";
+      if (document.visibilityState === "visible") {
+        recordScreenWakeLockEvent("released", null, "The browser or operating system released the active screen lock.");
+      }
       renderClockRecoveryStatus();
       renderMainWakeLockStatus();
       updateDiagnostics();
     }, { once: true });
-  } catch {
+  } catch (error) {
     screenWakeLockState = "unavailable";
+    recordScreenWakeLockEvent("rejected", error);
     renderClockRecoveryStatus();
     renderMainWakeLockStatus();
   } finally {
@@ -2379,6 +2407,16 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
+// Some iPad browsers require a user gesture before granting a wake lock.
+function retryScreenWakeLockOnUserInput(event) {
+  if (!event.isTrusted || document.visibilityState !== "visible" || screenWakeLockState !== "unavailable") return;
+  screenWakeLockState = "idle";
+  renderMainWakeLockStatus();
+  void syncScreenWakeLock({ userInitiated: true });
+}
+document.addEventListener("pointerdown", retryScreenWakeLockOnUserInput, { capture: true, passive: true });
+document.addEventListener("keydown", retryScreenWakeLockOnUserInput, true);
+
 function setColorTheme(theme, persist = true) {
   const isLight = theme === "light";
   document.documentElement.classList.toggle("light-theme", isLight);
@@ -2495,16 +2533,17 @@ function getScreenWakeLockDiagnostic() {
     return { state: "blocked", label: "Unsupported · use device Auto-Lock settings" };
   }
   if (screenWakeLockState === "unavailable") {
-    return { state: "blocked", label: "Unavailable or released · check Auto-Lock" };
+    const reason = screenWakeLockLastError?.name;
+    return { state: "blocked", label: reason ? `Unavailable · ${reason}` : "Unavailable or released · check Auto-Lock" };
   }
   return { state: "unknown", label: "Screen-sleep status not checked" };
 }
 
 function getBrowserCompatibilitySummary() {
   const agent = navigator.userAgent;
-  const browserInfo = /Edg\/([\d.]+)/.exec(agent) || /Chrome\/([\d.]+)/.exec(agent) || /Firefox\/([\d.]+)/.exec(agent);
+  const browserInfo = /EdgiOS\/([\d.]+)/.exec(agent) || /Edg\/([\d.]+)/.exec(agent) || /CriOS\/([\d.]+)/.exec(agent) || /Chrome\/([\d.]+)/.exec(agent) || /FxiOS\/([\d.]+)/.exec(agent) || /Firefox\/([\d.]+)/.exec(agent);
   const safariInfo = /Version\/([\d.]+)/.exec(agent);
-  const browser = /Edg\//.test(agent) ? `Edge ${browserInfo?.[1] || ""}`.trim() : /Chrome\//.test(agent) ? `Chrome ${browserInfo?.[1] || ""}`.trim() : /Firefox\//.test(agent) ? `Firefox ${browserInfo?.[1] || ""}`.trim() : /Safari\//.test(agent) ? `Safari ${safariInfo?.[1] || ""}`.trim() : "Unknown browser";
+  const browser = /EdgiOS\//.test(agent) || /Edg\//.test(agent) ? `Edge ${browserInfo?.[1] || ""}`.trim() : /CriOS\//.test(agent) || /Chrome\//.test(agent) ? `Chrome ${browserInfo?.[1] || ""}`.trim() : /FxiOS\//.test(agent) || /Firefox\//.test(agent) ? `Firefox ${browserInfo?.[1] || ""}`.trim() : /Safari\//.test(agent) ? `Safari ${safariInfo?.[1] || ""}`.trim() : "Unknown browser";
   const isTouchIPad = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
   const platform = /Windows/i.test(agent) ? "Windows" : /iPad|iPhone|iPod/i.test(agent) || isTouchIPad ? "iPadOS/iOS" : /Android/i.test(agent) ? "Android" : /Mac OS|Macintosh/i.test(agent) ? "macOS" : navigator.platform || "Unknown platform";
   const midi = Boolean(navigator.requestMIDIAccess);
@@ -2640,7 +2679,10 @@ function buildReliabilityReport(includeMarkerTimeline = true) {
       screenWakeLock: {
         state: screenWakeLockState,
         pageVisible: document.visibilityState === "visible",
-        note: "Screen-on request only; it does not guarantee background execution."
+        requestAttempts: screenWakeLockEvents.filter((event) => ["granted", "rejected", "unsupported"].includes(event.state)).length,
+        lastError: screenWakeLockLastError ? { ...screenWakeLockLastError, at: new Date(screenWakeLockLastError.at).toISOString() } : null,
+        recentEvents: screenWakeLockEvents.map((event) => ({ ...event, at: new Date(event.at).toISOString() })),
+        note: "Includes browser request errors and release events. A trusted tap or key press retries a rejected request. Screen-on prevention does not guarantee background execution."
       },
       sessionSave: {
         windowSize: SESSION_SAVE_SAMPLE_LIMIT,
@@ -2732,7 +2774,7 @@ function getDiagnosticSnapshot() {
     `Transport: ${activeDawInput ? dawNeedsRelock ? "playing (waiting for fresh MTC after MMC Play)" : dawTransportPlaying ? hasReceivedMmcTransport ? "playing (MMC)" : "playing (inferred from MTC)" : hasReceivedMmcTransport ? "stopped (MMC)" : "unknown / stopped" : "not connected"}`,
     `MMC / SysEx: ${sysexState}`,
     `Marker clock: ${clockState}`,
-    `Screen wake lock: ${getScreenWakeLockDiagnostic().label}`,
+    `Screen wake lock: ${getScreenWakeLockDiagnostic().label}${screenWakeLockLastError ? ` · ${screenWakeLockLastError.name}: ${screenWakeLockLastError.message}` : ""}`,
     `Background recovery: ${backgroundClockRecoveryCount ? `${backgroundClockRecoveryCount} correction(s); latest +${Math.round(lastBackgroundClockRecoveryMs)} ms from system wall time. Verify against the DAW.` : "none this session"}`,
     `Input event handling: ${getInputDelaySummary()} (event timestamp to handler only; excludes physical and human response latency)`,
     `Session save: ${getSessionStorageWriteSummary()} · ${getSessionStorageAnomalySummary()} (synchronous localStorage writes)`,
