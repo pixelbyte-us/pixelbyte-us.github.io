@@ -23,7 +23,6 @@ const markerLogs = { recording: [], concert: [] };
 const concertSkipEvents = [];
 const manualTimecodeSegments = new Map();
 const SESSION_BACKUP_KEY = "takeManagerSessionBackup";
-const SESSION_BACKUP_COOKIE = "takeTrackerSessionBackup";
 const SESSION_COLLECTION_KEY = "takeManagerSavedSessions";
 const SESSION_BACKUP_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const statusText = document.querySelector("#status-text");
@@ -61,6 +60,7 @@ const midiSupportNote = document.querySelector("#midi-support-note");
 const keyboardControllerButton = document.querySelector("#keyboard-controller-button");
 const keyboardControllerPanel = document.querySelector("#keyboard-controller-panel");
 const keyboardControllerStatus = document.querySelector("#keyboard-controller-status");
+const keyboardControllerStatusText = document.querySelector("#keyboard-controller-status-text");
 const retimeDialog = document.querySelector("#retime-dialog");
 const retimeCloseButton = document.querySelector("#retime-close");
 const retimeFrameRateSelect = document.querySelector("#retime-frame-rate");
@@ -92,6 +92,8 @@ const sysexStatusLabel = document.querySelector("#sysex-status-label");
 const midiInputSelect = document.querySelector("#midi-input");
 const midiStatus = document.querySelector("#midi-status");
 const midiPresetFileInput = document.querySelector("#midi-preset-file");
+const CONTROLLER_PROFILES_STORAGE_KEY = "takeTrackerControllerProfiles";
+const CONTROLLER_PROFILE_FORMAT = "take-tracker-controller-profile";
 const sharePanel = document.querySelector("#share-panel");
 const shareToggleButton = document.querySelector("#share-toggle-button");
 const shareModeNote = document.querySelector("#share-mode-note");
@@ -134,14 +136,28 @@ let midiAccessAttempted = false;
 let midiAccessDenied = false;
 let learningKeyboardAction = null;
 const keyboardStopCodes = new Set();
-let keyboardMappings = {};
+const DEFAULT_KEYBOARD_MAPPINGS = Object.freeze({
+  record: { code: "KeyR", label: "R" },
+  stop: { code: "KeyS", label: "S" },
+  take: { code: "KeyT", label: "T" },
+  falseTake: { code: "KeyF", label: "F" },
+  piece: { code: "KeyP", label: "P" },
+  movement: { code: "KeyM", label: "M" },
+  intermission: { code: "KeyI", label: "I" },
+  noise: { code: "KeyN", label: "N" }
+});
+let keyboardMappings = { ...DEFAULT_KEYBOARD_MAPPINGS };
 try {
   const savedKeyboardMappings = JSON.parse(localStorage.getItem("takeTrackerKeyboardMappings") || "{}");
-  keyboardMappings = savedKeyboardMappings && typeof savedKeyboardMappings === "object" && !Array.isArray(savedKeyboardMappings)
-    ? savedKeyboardMappings
-    : {};
+  if (savedKeyboardMappings && typeof savedKeyboardMappings === "object" && !Array.isArray(savedKeyboardMappings)) {
+    for (const [action, mapping] of Object.entries(savedKeyboardMappings)) {
+      if (Object.prototype.hasOwnProperty.call(DEFAULT_KEYBOARD_MAPPINGS, action) && typeof mapping?.code === "string") {
+        keyboardMappings[action] = mapping;
+      }
+    }
+  }
 } catch {
-  keyboardMappings = {};
+  // Built-in shortcuts remain available when browser storage is blocked.
 }
 let activeMidiInput = null;
 let activeDawInput = null;
@@ -222,6 +238,15 @@ try {
 } catch {
   midiMappings = {};
 }
+let controllerProfiles = [];
+try {
+  const savedProfiles = JSON.parse(localStorage.getItem(CONTROLLER_PROFILES_STORAGE_KEY) || "[]");
+  controllerProfiles = Array.isArray(savedProfiles)
+    ? savedProfiles.filter((profile) => profile && typeof profile.name === "string" && profile.name.trim())
+    : [];
+} catch {
+  controllerProfiles = [];
+}
 
 // MTC encodes four nominal rates. Pro Tools can use additional session rates,
 // so the override also records the exact rate assumption used for markers.
@@ -266,8 +291,20 @@ function saveKeyboardMappings() {
 
 function showKeyboardMappings() {
   document.querySelectorAll("[data-keyboard-assignment]").forEach((label) => {
-    label.textContent = keyboardMappings[label.dataset.keyboardAssignment]?.code || "Not mapped";
+    const mapping = keyboardMappings[label.dataset.keyboardAssignment];
+    label.textContent = mapping?.label || mapping?.code || "Not mapped";
   });
+}
+
+function setKeyboardControllerStatus(message, state = "waiting") {
+  keyboardControllerStatus.dataset.state = state;
+  keyboardControllerStatusText.textContent = message;
+}
+
+function noteKeyboardInput(event) {
+  if (!keyboardControllerPanel.hidden && event.code && event.code !== "Unidentified") {
+    setKeyboardControllerStatus(`Key input received: ${event.code}. The browser cannot confirm physical attachment.`, "received");
+  }
 }
 
 function cancelKeyboardLearning() {
@@ -286,7 +323,7 @@ function beginKeyboardLearning(action) {
     button.textContent = "Press a key…";
     button.classList.add("is-learning");
   }
-  keyboardControllerStatus.textContent = `Press an uncommon key for ${midiActionNames[action]}. Avoid letters used by the visible shortcuts.`;
+  setKeyboardControllerStatus(`Press an uncommon key for ${midiActionNames[action]}. Avoid letters used by the visible shortcuts.`);
 }
 
 function learnKeyboardMapping(event) {
@@ -299,21 +336,21 @@ function learnKeyboardMapping(event) {
   ]);
   const code = event.code;
   if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !code || code === "Unidentified" || protectedCodes.has(code)) {
-    keyboardControllerStatus.textContent = "That key is reserved or uses a modifier. Try an unused F13–F24 or keypad key.";
+    setKeyboardControllerStatus("That key is reserved or uses a modifier. Try an unused F13–F24 or keypad key.", "received");
     return false;
   }
   const duplicate = Object.entries(keyboardMappings).find(([action, mapping]) => action !== learningKeyboardAction && mapping?.code === code);
   if (duplicate) {
-    keyboardControllerStatus.textContent = `${code} is already assigned to ${midiActionNames[duplicate[0]]}. Choose another key.`;
+    setKeyboardControllerStatus(`${code} is already assigned to ${midiActionNames[duplicate[0]]}. Choose another key.`, "received");
     return false;
   }
 
   const action = learningKeyboardAction;
-  keyboardMappings[action] = { code };
+  keyboardMappings[action] = { code, label: event.key.length === 1 ? event.key.toUpperCase() : code };
   cancelKeyboardLearning();
   const saved = saveKeyboardMappings();
   showKeyboardMappings();
-  keyboardControllerStatus.textContent = `${midiActionNames[action]} mapped to ${code}.${saved ? " Saved on this device." : " Active until this page closes; browser storage is unavailable."}`;
+  setKeyboardControllerStatus(`${midiActionNames[action]} mapped to ${keyboardMappings[action].label}.${saved ? " Saved on this device." : " Active until this page closes; browser storage is unavailable."}`, "received");
   logDiagnosticEvent("Keyboard controller", `${midiActionNames[action]} mapped to ${code}.`);
   return true;
 }
@@ -1806,14 +1843,30 @@ function toggleSessionMode() {
   if (!sharePanel.hidden) updateSequoiaSizeEstimate();
 }
 
-function getThemeCookie() {
-  const cookie = document.cookie.split("; ").find((entry) => entry.startsWith("takeTrackerTheme="));
-  const value = cookie?.slice("takeTrackerTheme=".length);
-  return value === "light" || value === "dark" ? value : null;
+function getSavedThemePreference() {
+  let cookieTheme = null;
+  try {
+    const cookie = document.cookie.split("; ").find((entry) => entry.startsWith("takeTrackerTheme="));
+    const value = cookie?.slice("takeTrackerTheme=".length);
+    if (value === "light" || value === "dark") cookieTheme = value;
+  } catch { /* Browser storage may be restricted. */ }
+  let storedTheme = null;
+  try {
+    const value = localStorage.getItem("takeTrackerTheme");
+    if (value === "light" || value === "dark") storedTheme = value;
+  } catch { /* Use a legacy cookie if browser storage is restricted. */ }
+  if (cookieTheme) {
+    try {
+      localStorage.setItem("takeTrackerTheme", cookieTheme);
+      document.cookie = "takeTrackerTheme=; Max-Age=0; Path=/; SameSite=Lax";
+    } catch { /* The legacy cookie still supplies the theme for this load. */ }
+    return cookieTheme;
+  }
+  return storedTheme;
 }
 
 let sessionBackupTimeout = null;
-let sessionStorageWarningShown = false;
+let sessionSaveWarningShown = false;
 
 function scheduleSessionBackup() {
   window.clearTimeout(sessionBackupTimeout);
@@ -1895,20 +1948,16 @@ function saveSessionBackup() {
   try {
     localStorage.setItem(SESSION_COLLECTION_KEY, JSON.stringify({ version: 1, activeSessionId: activeMemoryId, sessions: sessionMemories }));
     localStorage.removeItem(SESSION_BACKUP_KEY);
-    sessionStorageWarningShown = false;
+    sessionSaveWarningShown = false;
   } catch {
     // Preserve the previous on-disk collection and tell the operator that the
     // latest changes are only in memory until browser storage is available.
-    if (!sessionStorageWarningShown) {
-      sessionStorageWarningShown = true;
+    if (!sessionSaveWarningShown) {
+      sessionSaveWarningShown = true;
       logDiagnosticEvent("Session storage", "Could not save session memories to browser storage. The latest changes are only in memory until storage is available.");
       showToast("Session save failed · browser storage may be full");
     }
   }
-  try {
-    const secure = window.location.protocol === "https:" ? "; Secure" : "";
-    document.cookie = `${SESSION_BACKUP_COOKIE}=1; Max-Age=604800; Path=/; SameSite=Lax${secure}`;
-  } catch { /* Local storage is the marker-data store; the cookie is only a small expiry hint. */ }
   renderSessionMemorySelector();
 }
 
@@ -2060,21 +2109,6 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-function writeThemeCookie(theme) {
-  const secure = window.location.protocol === "https:" ? "; Secure" : "";
-  document.cookie = `takeTrackerTheme=${theme}; Max-Age=31536000; Path=/; SameSite=Lax${secure}`;
-  return getThemeCookie() === theme;
-}
-
-function getLegacyThemePreference() {
-  try {
-    const legacyTheme = localStorage.getItem("takeTrackerTheme");
-    return legacyTheme === "light" || legacyTheme === "dark" ? legacyTheme : null;
-  } catch {
-    return null;
-  }
-}
-
 function setColorTheme(theme, persist = true) {
   const isLight = theme === "light";
   document.documentElement.classList.toggle("light-theme", isLight);
@@ -2085,15 +2119,10 @@ function setColorTheme(theme, persist = true) {
   document.querySelector('meta[name="theme-color"]').content = isLight ? "#eee8df" : "#141517";
   if (persist) {
     const savedTheme = isLight ? "light" : "dark";
-    if (writeThemeCookie(savedTheme)) {
-      try { localStorage.removeItem("takeTrackerTheme"); } catch { /* The cookie remains authoritative. */ }
-    } else {
-      try {
-        localStorage.setItem("takeTrackerTheme", savedTheme);
-        showToast("Theme cookie is unavailable; using browser storage instead");
-      } catch {
-        showToast("Theme changed for this page, but this browser could not save it");
-      }
+    try {
+      localStorage.setItem("takeTrackerTheme", savedTheme);
+    } catch {
+      showToast("Theme changed for this page, but this browser could not save it");
     }
   }
 }
@@ -3163,8 +3192,9 @@ function validateMidiPreset(preset) {
     }
 
     const deviceName = typeof mapping.deviceName === "string" ? mapping.deviceName : "";
-    const matchingInput = activeMidiInput ||
-      availableInputs.find((input) => deviceName && getMidiDeviceName(input) === deviceName);
+    const matchingInput = availableInputs.find((input) => input.id === mapping.inputId) ||
+      availableInputs.find((input) => deviceName && getMidiDeviceName(input) === deviceName) ||
+      activeMidiInput;
     importedMappings[action] = {
       inputId: matchingInput?.id || mapping.inputId,
       kind: mapping.kind,
@@ -3197,6 +3227,189 @@ async function importMidiPresetFile(file) {
     midiPresetFileInput.value = "";
   }
 }
+
+function persistControllerProfiles() {
+  try {
+    localStorage.setItem(CONTROLLER_PROFILES_STORAGE_KEY, JSON.stringify(controllerProfiles));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function getControllerProfileSnapshot(name) {
+  const profileMappings = Object.fromEntries(Object.entries(midiMappings).map(([action, mapping]) => {
+    const deviceName = mapping.deviceName || getMidiDeviceName(midiAccess?.inputs.get(mapping.inputId));
+    return [action, { ...mapping, deviceName }];
+  }));
+  return {
+    format: CONTROLLER_PROFILE_FORMAT,
+    version: 1,
+    name,
+    updatedAt: new Date().toISOString(),
+    midiMappings: profileMappings,
+    keyboardMappings: JSON.parse(JSON.stringify(keyboardMappings))
+  };
+}
+
+function validateControllerProfile(profile) {
+  if (!profile || typeof profile !== "object" || Array.isArray(profile) ||
+      profile.format !== CONTROLLER_PROFILE_FORMAT || profile.version !== 1) {
+    throw new Error("This file is not a supported Take Tracker controller profile.");
+  }
+  const name = typeof profile.name === "string" ? profile.name.trim().slice(0, 80) : "";
+  if (!name) throw new Error("The profile needs a name.");
+  const sourceMidi = profile.midiMappings || {};
+  if (typeof sourceMidi !== "object" || Array.isArray(sourceMidi)) throw new Error("The MIDI mapping list is invalid.");
+  const midiPreset = Object.fromEntries(Object.entries(sourceMidi).map(([action, mapping]) => [action, mapping]));
+  const importedMidi = validateMidiPreset({ format: "take-tracker-midi-preset", version: 1, mappings: midiPreset });
+  const sourceKeyboard = profile.keyboardMappings || {};
+  if (typeof sourceKeyboard !== "object" || Array.isArray(sourceKeyboard)) throw new Error("The keyboard mapping list is invalid.");
+  const importedKeyboard = { ...DEFAULT_KEYBOARD_MAPPINGS };
+  for (const [action, mapping] of Object.entries(sourceKeyboard)) {
+    if (!Object.prototype.hasOwnProperty.call(DEFAULT_KEYBOARD_MAPPINGS, action)) continue;
+    if (!mapping || typeof mapping.code !== "string" || !mapping.code || mapping.code.length > 40) {
+      throw new Error(`The ${midiActionNames[action]} keyboard mapping is invalid.`);
+    }
+    importedKeyboard[action] = { code: mapping.code, label: typeof mapping.label === "string" ? mapping.label.slice(0, 40) : mapping.code };
+  }
+  return { format: CONTROLLER_PROFILE_FORMAT, version: 1, name, midiMappings: importedMidi, keyboardMappings: importedKeyboard };
+}
+
+function renderControllerProfiles() {
+  document.querySelectorAll("[data-profile-select]").forEach((select) => {
+    const selectedName = select.value;
+    select.replaceChildren(new Option("Choose a saved profile", ""));
+    [...controllerProfiles].sort((a, b) => a.name.localeCompare(b.name)).forEach((profile) => {
+      select.add(new Option(profile.name, profile.name));
+    });
+    if (controllerProfiles.some((profile) => profile.name === selectedName)) select.value = selectedName;
+  });
+}
+
+function setControllerProfileStatus(manager, message) {
+  const status = manager.querySelector("[data-profile-status]");
+  if (status) status.textContent = message;
+}
+
+function saveCurrentControllerProfile(manager) {
+  const name = manager.querySelector("[data-profile-name]").value.trim().slice(0, 80);
+  if (!name) {
+    setControllerProfileStatus(manager, "Enter a profile name first.");
+    return;
+  }
+  const profile = getControllerProfileSnapshot(name);
+  const existingIndex = controllerProfiles.findIndex((item) => item.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+  if (existingIndex >= 0) controllerProfiles[existingIndex] = profile;
+  else controllerProfiles.push(profile);
+  const saved = persistControllerProfiles();
+  renderControllerProfiles();
+  manager.querySelector("[data-profile-select]").value = name;
+  setControllerProfileStatus(manager, saved
+    ? `Saved “${name}” with MIDI and keyboard mappings on this device.`
+    : "Could not save. This browser may be out of storage space or have storage disabled.");
+}
+
+function loadControllerProfile(manager) {
+  const name = manager.querySelector("[data-profile-select]").value;
+  const profile = controllerProfiles.find((item) => item.name === name);
+  if (!profile) {
+    setControllerProfileStatus(manager, "Choose a saved profile to load.");
+    return;
+  }
+  try {
+    const validated = validateControllerProfile(profile);
+    midiMappings = validated.midiMappings;
+    keyboardMappings = validated.keyboardMappings;
+    saveMidiMappings();
+    saveKeyboardMappings();
+    showMidiMappings();
+    showKeyboardMappings();
+    manager.querySelector("[data-profile-name]").value = validated.name;
+    setControllerProfileStatus(manager, `Loaded “${validated.name}”. MIDI devices may need to be reselected on another browser or device.`);
+  } catch (error) {
+    setControllerProfileStatus(manager, `Could not load profile: ${error.message}`);
+  }
+}
+
+function deleteControllerProfile(manager) {
+  const name = manager.querySelector("[data-profile-select]").value;
+  if (!name) {
+    setControllerProfileStatus(manager, "Choose a saved profile to delete.");
+    return;
+  }
+  if (!window.confirm(`Delete the saved “${name}” mapping profile? Current mappings will stay active.`)) return;
+  controllerProfiles = controllerProfiles.filter((profile) => profile.name !== name);
+  const saved = persistControllerProfiles();
+  renderControllerProfiles();
+  manager.querySelector("[data-profile-name]").value = "";
+  setControllerProfileStatus(manager, saved ? `Deleted “${name}”. Current mappings are unchanged.` : "Could not update the saved profile list.");
+}
+
+async function exportControllerProfile(manager) {
+  const name = manager.querySelector("[data-profile-select]").value;
+  const profile = controllerProfiles.find((item) => item.name === name);
+  if (!profile) {
+    setControllerProfileStatus(manager, "Choose and save a profile before exporting it.");
+    return;
+  }
+  const safeName = profile.name.replace(/[^a-z0-9-_]+/gi, "-").replace(/^-|-$/g, "") || "controller-profile";
+  const file = new File([JSON.stringify(profile, null, 2)], `take-tracker-${safeName}.json`, { type: "application/json;charset=utf-8" });
+  if (isMobileDevice() && navigator.share) {
+    try {
+      const canShareFile = !navigator.canShare || navigator.canShare({ files: [file] });
+      if (canShareFile) {
+        await navigator.share({ title: file.name, files: [file] });
+        setControllerProfileStatus(manager, `Shared “${profile.name}” as a JSON file.`);
+        return;
+      }
+    } catch (error) {
+      if (error.name === "AbortError") return;
+      setControllerProfileStatus(manager, "Sharing is unavailable; the profile was downloaded instead.");
+    }
+  }
+  downloadExportFile(file);
+  setControllerProfileStatus(manager, `Exported “${profile.name}” as a JSON file.`);
+}
+
+async function importControllerProfile(file, manager) {
+  if (!file) return;
+  try {
+    const imported = validateControllerProfile(JSON.parse(await file.text()));
+    const existingIndex = controllerProfiles.findIndex((item) => item.name.toLocaleLowerCase() === imported.name.toLocaleLowerCase());
+    if (existingIndex >= 0) controllerProfiles[existingIndex] = { ...imported, updatedAt: new Date().toISOString() };
+    else controllerProfiles.push({ ...imported, updatedAt: new Date().toISOString() });
+    const saved = persistControllerProfiles();
+    renderControllerProfiles();
+    manager.querySelector("[data-profile-select]").value = imported.name;
+    manager.querySelector("[data-profile-name]").value = imported.name;
+    setControllerProfileStatus(manager, saved
+      ? `Imported “${imported.name}”. Select Load to apply it.`
+      : "The profile was read but could not be saved in this browser.");
+  } catch (error) {
+    setControllerProfileStatus(manager, `Could not import profile: ${error.message}`);
+  } finally {
+    manager.querySelector("[data-profile-file]").value = "";
+  }
+}
+
+document.querySelectorAll("[data-profile-manager]").forEach((manager) => {
+  manager.querySelector("[data-profile-select]").addEventListener("change", (event) => {
+    const selected = controllerProfiles.find((profile) => profile.name === event.target.value);
+    if (selected) manager.querySelector("[data-profile-name]").value = selected.name;
+  });
+  manager.addEventListener("click", (event) => {
+    const action = event.target.closest("[data-profile-action]")?.dataset.profileAction;
+    if (action === "save") saveCurrentControllerProfile(manager);
+    if (action === "load") loadControllerProfile(manager);
+    if (action === "delete") deleteControllerProfile(manager);
+    if (action === "export") exportControllerProfile(manager);
+    if (action === "import") manager.querySelector("[data-profile-file]").click();
+  });
+  manager.querySelector("[data-profile-file]").addEventListener("change", (event) => {
+    importControllerProfile(event.target.files[0], manager);
+  });
+});
 
 function cancelMidiLearning() {
   learningMidiAction = null;
@@ -3379,7 +3592,10 @@ keyboardControllerButton.addEventListener("click", () => {
   dawSyncButton.setAttribute("aria-expanded", "false");
   cancelMidiLearning();
   if (isOpen) cancelKeyboardLearning();
-  else showKeyboardMappings();
+  else {
+    showKeyboardMappings();
+    setKeyboardControllerStatus("Waiting for keyboard input. The browser cannot detect whether a keyboard is connected until it sends a key.");
+  }
 });
 
 document.querySelectorAll("[data-keyboard-learn]").forEach((button) => {
@@ -3387,7 +3603,7 @@ document.querySelectorAll("[data-keyboard-learn]").forEach((button) => {
     const action = button.dataset.keyboardLearn;
     if (learningKeyboardAction === action) {
       cancelKeyboardLearning();
-      keyboardControllerStatus.textContent = "Key learning canceled.";
+      setKeyboardControllerStatus("Key learning canceled.");
     } else {
       beginKeyboardLearning(action);
     }
@@ -3425,11 +3641,11 @@ document.querySelector("#keyboard-controller-close").addEventListener("click", (
 });
 
 document.querySelector("#keyboard-controller-clear").addEventListener("click", () => {
-  keyboardMappings = {};
-  try { localStorage.removeItem("takeTrackerKeyboardMappings"); } catch { /* In-memory mappings are still cleared. */ }
+  keyboardMappings = { ...DEFAULT_KEYBOARD_MAPPINGS };
+  saveKeyboardMappings();
   showKeyboardMappings();
   cancelKeyboardLearning();
-  keyboardControllerStatus.textContent = "All keyboard controller mappings cleared.";
+  setKeyboardControllerStatus("Default shortcuts restored: R, S, T, F, P, M, I, N.");
 });
 
 document.querySelector("#midi-clear-mappings").addEventListener("click", () => {
@@ -3527,12 +3743,10 @@ document.querySelectorAll("[data-start-mode]").forEach((button) => {
     const requestedMode = button.dataset.startMode;
     const shouldBeConcert = requestedMode === "concert";
     if ((sessionMode === "concert") !== shouldBeConcert) toggleSessionMode();
-    if (welcomeDontShowCheckbox.checked) {
-      document.cookie = "takeTrackerWelcomeDismissed=1; Max-Age=31536000; Path=/; SameSite=Lax";
-    }
-    // Keep the intro dismissed during this browser session when the user did
-    // not choose the permanent one-year dismissal option.
-    document.cookie = "takeTrackerWelcomeSeen=1; Path=/; SameSite=Lax";
+    try {
+      if (welcomeDontShowCheckbox.checked) localStorage.setItem("takeTrackerWelcomeDismissed", "1");
+      sessionStorage.setItem("takeTrackerWelcomeSeen", "1");
+    } catch { /* The mode choice still works when browser storage is unavailable. */ }
     scheduleSessionBackup();
     welcomeDialog.close();
   });
@@ -3574,6 +3788,7 @@ document.addEventListener("keydown", (event) => {
   const typing = event.target.matches("input, textarea, select, [contenteditable='true']");
   const key = event.key.toLowerCase();
   const hasModifier = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
+  if (!typing) noteKeyboardInput(event);
 
   // Hidden developer overview: hold D and B together for three seconds.
   // Typing fields and modified shortcuts are deliberately excluded.
@@ -3702,22 +3917,45 @@ if (restoredSession && (markerLogs.concert.length || markerLogs.recording.length
 }
 if (restoredSession) scheduleSessionBackup();
 updateBrowserControllerOptions();
-const savedThemeCookie = getThemeCookie();
-const initialTheme = savedThemeCookie || getLegacyThemePreference() || "dark";
+const initialTheme = getSavedThemePreference() || "dark";
 setColorTheme(initialTheme, false);
-if (!savedThemeCookie && getLegacyThemePreference() && writeThemeCookie(initialTheme)) {
-  try { localStorage.removeItem("takeTrackerTheme"); } catch { /* The migrated cookie remains authoritative. */ }
-}
 updateDisplay();
 updateDawProfileUi();
 showMidiMappings();
 showKeyboardMappings();
+renderControllerProfiles();
 renderDiagnosticLog();
 updateDiagnostics();
 logDiagnosticEvent("Diagnostics", "Developer diagnostics initialized. No marker or device identity data is collected.");
 const welcomeCookies = document.cookie.split("; ");
-const hasDismissedWelcome = welcomeCookies.some((entry) => entry.startsWith("takeTrackerWelcomeDismissed=1"));
-const hasSeenWelcomeThisSession = welcomeCookies.some((entry) => entry.startsWith("takeTrackerWelcomeSeen=1"));
+let hasDismissedWelcome = false;
+let hasSeenWelcomeThisSession = false;
+try {
+  hasDismissedWelcome = localStorage.getItem("takeTrackerWelcomeDismissed") === "1";
+  hasSeenWelcomeThisSession = sessionStorage.getItem("takeTrackerWelcomeSeen") === "1";
+} catch { /* Existing cookies can still preserve the welcome choice below. */ }
+const hadDismissedWelcomeCookie = welcomeCookies.some((entry) => entry.startsWith("takeTrackerWelcomeDismissed=1"));
+const hadSeenWelcomeCookie = welcomeCookies.some((entry) => entry.startsWith("takeTrackerWelcomeSeen=1"));
+const hadSessionBackupCookie = welcomeCookies.some((entry) => entry.startsWith("takeTrackerSessionBackup="));
+if (hadDismissedWelcomeCookie || hadSeenWelcomeCookie) {
+  try {
+    if (hadDismissedWelcomeCookie) {
+      localStorage.setItem("takeTrackerWelcomeDismissed", "1");
+      hasDismissedWelcome = true;
+    }
+    if (hadSeenWelcomeCookie) {
+      sessionStorage.setItem("takeTrackerWelcomeSeen", "1");
+      hasSeenWelcomeThisSession = true;
+    }
+    document.cookie = "takeTrackerWelcomeDismissed=; Max-Age=0; Path=/; SameSite=Lax";
+    document.cookie = "takeTrackerWelcomeSeen=; Max-Age=0; Path=/; SameSite=Lax";
+  } catch { /* The legacy cookie values still prevent an unexpected welcome below. */ }
+  hasDismissedWelcome ||= hadDismissedWelcomeCookie;
+  hasSeenWelcomeThisSession ||= hadSeenWelcomeCookie;
+}
+if (hadSessionBackupCookie) {
+  try { document.cookie = "takeTrackerSessionBackup=; Max-Age=0; Path=/; SameSite=Lax"; } catch { /* The redundant legacy marker expires on its own. */ }
+}
 if (!hasDismissedWelcome && !hasSeenWelcomeThisSession) {
   welcomeDialog.showModal();
 }

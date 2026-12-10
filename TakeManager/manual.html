@@ -5,8 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#141517">
   <title>Take Tracker Manual</title>
-  <script>try{const saved=document.cookie.split("; ").find(item=>item.startsWith("takeTrackerTheme="))?.split("=")[1]||localStorage.getItem("takeTrackerTheme");if(saved==="light"){document.documentElement.classList.add("light-theme");document.querySelector('meta[name="theme-color"]').content="#eee8df"}}catch{}</script>
-  <link rel="stylesheet" href="./style.css?v=73">
+  <script>
+    (() => {
+      let legacyCookie = "";
+      try { legacyCookie = document.cookie.split("; ").find(item => item.startsWith("takeTrackerTheme=")) || ""; } catch { /* Theme storage may be restricted. */ }
+      let savedTheme = legacyCookie ? legacyCookie.slice("takeTrackerTheme=".length) : null;
+      try {
+        if (!savedTheme) savedTheme = localStorage.getItem("takeTrackerTheme");
+        if (savedTheme === "light" || savedTheme === "dark") localStorage.setItem("takeTrackerTheme", savedTheme);
+        if (legacyCookie) document.cookie = "takeTrackerTheme=; Max-Age=0; Path=/; SameSite=Lax";
+      } catch { /* Keep the legacy cookie value for this page load if storage is blocked. */ }
+      if (savedTheme === "light") {
+        document.documentElement.classList.add("light-theme");
+        document.querySelector('meta[name="theme-color"]').content = "#eee8df";
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="./style.css?v=76">
   <style>
     .manual-shell {
       width:min(900px,calc(100% - 36px));
@@ -78,8 +93,8 @@
     <div class="manual-content">
       <section class="manual-section" id="quick-start">
         <h2>Quick Start</h2>
-        <p>On first load, the welcome window explains the product and lets you choose Live Concert or Recording Session as the starting mode. Select <strong>Don’t show this again on this device</strong> to save that choice in a one-year browser cookie. The normal mode switch remains available in the top bar.</p>
-        <p>The sun/moon control in the top bar switches between the default dark theme and a muted light theme. Your chosen appearance is saved in a one-year cookie on this device and also applies to the manual.</p>
+        <p>On first load, the welcome window explains the product and lets you choose Live Concert or Recording Session as the starting mode. Select <strong>Don’t show this again on this device</strong> to save that choice in local browser storage. The normal mode switch remains available in the top bar.</p>
+        <p>The sun/moon control in the top bar switches between the default dark theme and a muted light theme. Your chosen appearance is saved in local browser storage and also applies to the manual.</p>
         <p>The large live clock shows <code>HH:MM:SS</code> for a clean, readable display. Marker History keeps frame-accurate <code>HH:MM:SS:FF</code> timecodes; its small heading cue explains that <code>FF</code> is frames. The rate beside <strong>SESSION TIMECODE</strong> shows the marker frame rate.</p>
         <p>In free-run, use the <strong>Free-run FPS</strong> selector beside the session timecode before pressing Record. It must match the DAW project’s frame rate so marker timecodes and exports use the same frame scale. The rate locks at the first Record; a new choice takes effect after Reset. When DAW Timecode Sync is active, the DAW supplies the rate instead.</p>
         <p>For a long show, keep the tracker in the foreground. While Record runs, it requests a screen wake lock so the display does not dim when supported. For DAW-level timing over hours, use DAW Timecode Sync; free-run has no external clock reference and cannot promise frame-perfect alignment to a separate DAW.</p>
@@ -171,17 +186,20 @@
         <ol>
           <li>Open <strong>Tools → Map MIDI Controller</strong>, then choose <strong>Connect MIDI</strong>.</li>
           <li>Select your controller in the input list. Press <strong>Learn</strong> beside an action, then press the controller button or control.</li>
-          <li>Mappings are stored in this browser. Use Export Preset to save a JSON preset, or Import Preset to load one. Import replaces the current mapping set.</li>
-          <li>Clear Mappings removes the stored mappings.</li>
+          <li>Use <strong>Named Mapping Profiles</strong> to save both keyboard and MIDI assignments under a name. Keep several profiles on this browser, then load the one you need.</li>
+          <li>Export JSON creates a portable profile file containing both mapping types. Import JSON adds it to the saved profile list; choose <strong>Load Selected</strong> to apply it. Importing a name that already exists updates that saved profile.</li>
+          <li>Profiles persist in this browser until its site data is cleared. MIDI device IDs may differ on another device, so reconnect or relearn the MIDI controller there if needed.</li>
+          <li>Clear Mappings clears the active MIDI assignments; it does not delete named profiles.</li>
         </ol>
         <p>Available marker actions adapt to the selected mode. Record and Stop are shared. The tracker itself still works with touch and keyboard controls if MIDI is unavailable.</p>
         <h3>Keyboard-style Controllers On iOS</h3>
-        <p>Chrome and Safari on iPad/iPhone do not expose Web MIDI, so Tools hides MIDI Learn and DAW Timecode Sync there. Choose <strong>Keyboard Controller</strong> to map a USB or Bluetooth keypad, macro pad, or footswitch that sends standard keyboard events. This is a keyboard/HID route: a standard class-compliant USB MIDI controller will not appear unless it can also emulate a keyboard or uses a separate MIDI-to-keyboard converter.</p>
+        <p>Chrome and Safari on iPad/iPhone do not expose Web MIDI, so Tools hides MIDI Learn and DAW Timecode Sync there. Choose <strong>Keyboard Controller</strong> to use a USB or Bluetooth keypad, macro pad, or footswitch that sends standard keyboard events. Its default actions use the app shortcuts R (Record), S (Stop), T (Take), F (False Take), P (New Piece), M (Movement), I (Intermission), and N (Noise). Learn can replace a default with a key from the attached device. This is a keyboard/HID route: a standard class-compliant USB MIDI controller will not appear unless it can also emulate a keyboard or uses a separate MIDI-to-keyboard converter.</p>
         <ol>
           <li>Connect the keyboard-style controller, open <strong>Tools → Keyboard Controller</strong>, and choose <strong>Learn</strong> beside an action.</li>
           <li>Press a unique key on the device. Uncommon function keys such as F13–F24 or keypad keys are good candidates. Letters used by normal shortcuts, modifier combinations, and system-reserved keys are blocked or may not reach the page.</li>
           <li>Mappings save in this browser. Keep the tracker page open and active while using the device. On-screen controls remain available.</li>
           <li>Stop still requires a three-second hold. The device must keep the key held down until the hold completes; a short tap will cancel the stop.</li>
+          <li>The status light turns green after the page receives a key event. Browsers cannot passively confirm that a keyboard is physically connected. Expand <strong>Keyboard not responding?</strong> in the setup panel for connection checks.</li>
         </ol>
         <p>If a browser cannot use Web MIDI, a notice in Tools explains the limitation. On Android or desktop, MIDI Learn appears when the browser exposes Web MIDI and the page is secure. MIDI access is requested only after selecting Connect.</p>
       </section>
@@ -262,8 +280,8 @@
 
       <section class="manual-section" id="privacy">
         <h2>Local Data And Privacy</h2>
-        <p>Multiple saved sessions, including their names, both marker histories, counters, clock anchors, and intermission offsets, are kept in this browser for one week after the latest change. Marker data uses browser local storage because a cookie cannot hold a full marker history; a small cookie expires on the same schedule. The clock restores paused after you close the tracker. Reset Session clears only the selected session after confirmation. Nothing is uploaded.</p>
-        <p>MIDI mappings are saved in browser storage and can be exported as presets. MIDI access requires browser permission and is requested only when you choose a MIDI connection action. The app does not send MIDI data to the DAW.</p>
+        <p>Multiple saved sessions, including their names, both marker histories, counters, clock anchors, and intermission offsets, are kept in this browser for one week after the latest change. Local storage holds the data; its saved timestamps handle expiration, so a separate cookie is unnecessary. The clock restores paused after you close the tracker. Reset Session clears only the selected session after confirmation. Nothing is uploaded.</p>
+        <p>Named controller profiles store keyboard and MIDI assignments together in persistent browser storage, without an app-set expiry. Theme and welcome preferences use the same local storage; the welcome-seen state lasts only for the current tab session. These values remain in the browser until its site data is cleared. JSON export/import moves profiles between devices. MIDI access requires browser permission and is requested only when you choose a MIDI connection action. The app does not send MIDI data to the DAW.</p>
       </section>
     </div>
   </main>

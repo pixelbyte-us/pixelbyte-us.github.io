@@ -5,9 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#141517">
   <title>Take Tracker — Beta 1.3</title>
-  <script>try{const saved=document.cookie.split("; ").find(item=>item.startsWith("takeTrackerTheme="))?.split("=")[1]||localStorage.getItem("takeTrackerTheme");if(saved==="light")document.documentElement.classList.add("light-theme")}catch{}</script>
-  <link rel="stylesheet" href="./style.css?v=73" type="text/css">
-  <script src="app.js?v=31" defer></script>
+  <script>
+    (() => {
+      let legacyCookie = "";
+      try { legacyCookie = document.cookie.split("; ").find(item => item.startsWith("takeTrackerTheme=")) || ""; } catch { /* Theme storage may be restricted. */ }
+      let savedTheme = legacyCookie ? legacyCookie.slice("takeTrackerTheme=".length) : null;
+      try {
+        if (!savedTheme) savedTheme = localStorage.getItem("takeTrackerTheme");
+        if (savedTheme === "light" || savedTheme === "dark") localStorage.setItem("takeTrackerTheme", savedTheme);
+        if (legacyCookie) document.cookie = "takeTrackerTheme=; Max-Age=0; Path=/; SameSite=Lax";
+      } catch { /* Keep the legacy cookie value for this page load if storage is blocked. */ }
+      if (savedTheme === "light") document.documentElement.classList.add("light-theme");
+    })();
+  </script>
+  <link rel="stylesheet" href="./style.css?v=76" type="text/css">
+  <script src="app.js?v=34" defer></script>
 </head>
 <body class="live-concert-mode">
   <main class="app-shell">
@@ -141,16 +153,33 @@
         <div class="midi-learn-row" data-mode-action="concert"><span>Intermission</span><span class="midi-assignment" data-midi-assignment="intermission">Not mapped</span><button class="midi-learn-button" type="button" data-midi-learn="intermission">Learn</button></div>
         <div class="midi-learn-row"><span>Noise</span><span class="midi-assignment" data-midi-assignment="noise">Not mapped</span><button class="midi-learn-button" type="button" data-midi-learn="noise">Learn</button></div>
       </div>
+      <div class="controller-profile-manager" data-profile-manager>
+        <h3>Named Mapping Profiles</h3>
+        <p>Save MIDI and keyboard assignments together. Profiles have no app-set expiry and stay in this browser until its site data is cleared.</p>
+        <div class="controller-profile-fields">
+          <label>PROFILE NAME<input type="text" maxlength="80" data-profile-name placeholder="e.g. Concert foot controls"></label>
+          <label>SAVED PROFILES<select data-profile-select><option value="">Choose a saved profile</option></select></label>
+        </div>
+        <div class="midi-preset-actions controller-profile-actions">
+          <button class="midi-preset-button" type="button" data-profile-action="save">Save / Update</button>
+          <button class="midi-preset-button" type="button" data-profile-action="load">Load Selected</button>
+          <button class="midi-preset-button" type="button" data-profile-action="delete">Delete Selected</button>
+          <button class="midi-preset-button" type="button" data-profile-action="export">Export JSON</button>
+          <button class="midi-preset-button" type="button" data-profile-action="import">Import JSON</button>
+          <input class="visually-hidden" type="file" data-profile-file accept=".json,application/json" aria-label="Choose a controller profile JSON file">
+        </div>
+        <p class="midi-preset-help" data-profile-status role="status" aria-live="polite">MIDI mappings remember their device assignment; reselect or relearn the device if it changes.</p>
+      </div>
       <div class="midi-map-footer">
         <span>Choose Learn, then press the controller button.</span>
         <button id="midi-clear-mappings" type="button">Clear Mappings</button>
       </div>
       <div class="midi-preset-actions">
-        <button class="midi-preset-button" id="midi-preset-export" type="button">Export Preset</button>
-        <button class="midi-preset-button" id="midi-preset-import" type="button">Import Preset</button>
+        <button class="midi-preset-button" id="midi-preset-export" type="button">Export MIDI Only</button>
+        <button class="midi-preset-button" id="midi-preset-import" type="button">Import MIDI Only</button>
         <input class="visually-hidden" id="midi-preset-file" type="file" accept=".json,application/json" aria-label="Choose a MIDI map preset file">
       </div>
-      <p class="midi-preset-help">Export saves your MIDI map as a JSON file. Import replaces the current map; if a device is selected, the imported controls will use it.</p>
+      <p class="midi-preset-help">These legacy controls import or export only MIDI assignments. Use Named Mapping Profiles above to save both keyboard and MIDI mappings together.</p>
     </section>
 
     <section class="midi-map-panel keyboard-controller-panel" id="keyboard-controller-panel" aria-labelledby="keyboard-controller-title" hidden>
@@ -158,8 +187,17 @@
         <div><p class="eyebrow">IOS KEYBOARD INPUT</p><h2 id="keyboard-controller-title">Keyboard Controller</h2></div>
         <button class="midi-close-button" id="keyboard-controller-close" type="button" aria-label="Close keyboard controller setup">×</button>
       </div>
-      <p class="utility-intro">Connect a USB or Bluetooth keyboard-style keypad, macro pad, or footswitch that sends standard keystrokes. Choose Learn, then press its key. Try uncommon keys such as F13–F24 or keypad keys to avoid normal shortcuts. A standard USB MIDI device will not appear here.</p>
-      <p class="keyboard-controller-status" id="keyboard-controller-status" role="status" aria-live="polite">Ready to learn keys from a connected keyboard-style device.</p>
+      <p class="utility-intro">Connect a USB or Bluetooth keyboard-style keypad, macro pad, or footswitch that sends standard keystrokes. Defaults match the visible shortcuts: R, S, T, F, P, M, I, N. Choose Learn to replace a default with a key from the device. A standard USB MIDI device will not appear here.</p>
+      <p class="keyboard-controller-status" id="keyboard-controller-status" data-state="waiting" role="status" aria-live="polite"><span class="keyboard-status-light" aria-hidden="true"></span><span id="keyboard-controller-status-text">Waiting for keyboard input. The browser cannot detect whether a keyboard is connected until it sends a key.</span></p>
+      <details class="keyboard-troubleshooting">
+        <summary>Keyboard not responding?</summary>
+        <ul>
+          <li>Use a device that sends standard keyboard keystrokes (HID). A MIDI-only controller needs a MIDI-to-keyboard adapter or another supported input route.</li>
+          <li>For USB, check the iPad adapter and power; for Bluetooth, pair the device in iPad Settings first.</li>
+          <li>Keep this page open and active, tap outside text fields, then press a key. This status changes only when the browser receives a key event.</li>
+          <li>Try another key if iPadOS or the browser reserves it. Learn can use uncommon F13–F24 or keypad keys; the normal shortcut letters are reserved.</li>
+        </ul>
+      </details>
       <div class="midi-learn-list keyboard-learn-list" aria-label="Keyboard controller action mappings">
         <div class="midi-learn-row"><span>Record Toggle</span><span class="midi-assignment" data-keyboard-assignment="record">Not mapped</span><button class="midi-learn-button" type="button" data-keyboard-learn="record">Learn</button></div>
         <div class="midi-learn-row"><span>Stop · Hold 3s</span><span class="midi-assignment" data-keyboard-assignment="stop">Not mapped</span><button class="midi-learn-button" type="button" data-keyboard-learn="stop">Learn</button></div>
@@ -170,9 +208,26 @@
         <div class="midi-learn-row" data-mode-action="concert"><span>Intermission</span><span class="midi-assignment" data-keyboard-assignment="intermission">Not mapped</span><button class="midi-learn-button" type="button" data-keyboard-learn="intermission">Learn</button></div>
         <div class="midi-learn-row"><span>Noise</span><span class="midi-assignment" data-keyboard-assignment="noise">Not mapped</span><button class="midi-learn-button" type="button" data-keyboard-learn="noise">Learn</button></div>
       </div>
+      <div class="controller-profile-manager" data-profile-manager>
+        <h3>Named Mapping Profiles</h3>
+        <p>Save keyboard and MIDI assignments together. Profiles have no app-set expiry and stay in this browser until its site data is cleared.</p>
+        <div class="controller-profile-fields">
+          <label>PROFILE NAME<input type="text" maxlength="80" data-profile-name placeholder="e.g. Concert foot controls"></label>
+          <label>SAVED PROFILES<select data-profile-select><option value="">Choose a saved profile</option></select></label>
+        </div>
+        <div class="midi-preset-actions controller-profile-actions">
+          <button class="midi-preset-button" type="button" data-profile-action="save">Save / Update</button>
+          <button class="midi-preset-button" type="button" data-profile-action="load">Load Selected</button>
+          <button class="midi-preset-button" type="button" data-profile-action="delete">Delete Selected</button>
+          <button class="midi-preset-button" type="button" data-profile-action="export">Export JSON</button>
+          <button class="midi-preset-button" type="button" data-profile-action="import">Import JSON</button>
+          <input class="visually-hidden" type="file" data-profile-file accept=".json,application/json" aria-label="Choose a controller profile JSON file">
+        </div>
+        <p class="midi-preset-help" data-profile-status role="status" aria-live="polite">MIDI mappings remember their device assignment; reselect or relearn the device if it changes.</p>
+      </div>
       <div class="midi-map-footer">
         <span>Keys are saved in this browser. Keep the tracker page active to use them.</span>
-        <button id="keyboard-controller-clear" type="button">Clear Keys</button>
+        <button id="keyboard-controller-clear" type="button">Reset Defaults</button>
       </div>
     </section>
 
@@ -390,7 +445,7 @@
 
         <section class="beta-doc-section">
           <h3>1. How The App Runs</h3>
-          <p>The tracker is a static browser app: <code>index.html</code> provides the controls, <code>style.css</code> handles layout and mobile scaling, and <code>app.js</code> manages time, markers, MIDI, sync, and exports. It does not need a server-side database. Multiple named sessions, both mode histories, numbering events, clock anchors, and intermission offsets are saved in this browser profile for one week after their latest change. The data uses local storage because browser cookies are too small for marker histories; a small one-week cookie accompanies the local expiry metadata. Reloading or opening the Manual does not clear markers. Manual opens in a separate tab, so the tracker keeps running; if the tracker tab or browser is closed, its clock is saved and restored paused. Reset Session clears only the selected saved session after confirmation. While Record is active, the app requests a Screen Wake Lock where supported and releases it when paused or stopped. MIDI controller mappings use this browser’s local storage; the selected light/dark theme uses a one-year cookie. On first load, a welcome dialog lets the operator pick the starting mode; opting out stores a separate one-year dismissal cookie.</p>
+          <p>The tracker is a static browser app: <code>index.html</code> provides the controls, <code>style.css</code> handles layout and mobile scaling, and <code>app.js</code> manages time, markers, MIDI, sync, and exports. It does not need a server-side database. Multiple named sessions, both mode histories, numbering events, clock anchors, and intermission offsets are saved in local browser storage for one week after their latest change. Expiration is handled by timestamps in the saved data; no cookie is needed for it. Reloading or opening the Manual does not clear markers. Manual opens in a separate tab, so the tracker keeps running; if the tracker tab or browser is closed, its clock is saved and restored paused. Reset Session clears only the selected saved session after confirmation. While Record is active, the app requests a Screen Wake Lock where supported and releases it when paused or stopped. Controller profiles, frame-rate preference, theme, and the welcome dismissal use local browser storage without an app-set expiry; the welcome-seen flag lasts only for the current tab session. These settings remain on this browser until its site data is cleared.</p>
           <p>Each marker records its type, mode-specific label, time, and—when DAW sync is active—frame position and frame-rate metadata. Recording Session and Live Concert keep separate histories so take numbering cannot affect piece numbering. Deleting a marker recalculates later labels from saved marker and numbering events; long-press skips remain numbering events without appearing in history or exports.</p>
         </section>
 
@@ -439,7 +494,7 @@
         <section class="beta-doc-section">
           <h3>4. MIDI Controller And DAW Control</h3>
           <h4>Controller Mapping</h4>
-          <p>Controller MIDI is separate from DAW-sync MIDI. When Web MIDI is available on a secure page, Connect requests standard MIDI access; Learn associates an incoming note or control change with an app action. On browsers without Web MIDI, including Chrome and Safari on iOS, Tools hides MIDI Learn and DAW Sync and offers Keyboard Controller instead. That path learns unique <code>KeyboardEvent.code</code> values from a USB/Bluetooth device presenting as a keyboard; it does not make a standard MIDI controller visible. Keyboard mappings save locally. A mapped Stop key-down starts the existing three-second hold, and an early key-up cancels it. Both input paths call the same mode-aware actions. The app does not transmit MIDI.</p>
+          <p>Controller MIDI is separate from DAW-sync MIDI. When Web MIDI is available on a secure page, Connect requests standard MIDI access; Learn associates an incoming note or control change with an app action. On browsers without Web MIDI, including Chrome and Safari on iOS, Tools hides MIDI Learn and DAW Sync and offers Keyboard Controller instead. Its defaults match the visible hotkeys: R/S/T/F/P/M/I/N. Learn can replace each with a unique <code>KeyboardEvent.code</code> from a USB/Bluetooth device presenting as a keyboard; it does not make a standard MIDI controller visible. The status light reports received key events because browsers cannot passively confirm whether a device is attached. Troubleshooting is built into the panel. Named Mapping Profiles save keyboard and MIDI assignments together in persistent device-local storage; JSON import/export transfers profiles, and MIDI device IDs may need reselecting on a different device. A mapped Stop key-down starts the existing three-second hold, and an early key-up cancels it. Both input paths call the same mode-aware actions. The app does not transmit MIDI.</p>
           <h4>DAW Sync: Position And Transport Are Separate</h4>
           <ol>
             <li>Open Tools → DAW Timecode Sync, choose the DAW/OS profile, request MIDI access, and select the loopback input receiving the DAW’s output. Profiles supply setup instructions; the browser ultimately listens to the selected MIDI input.</li>
@@ -473,6 +528,8 @@
           <p><strong>Checked in this build:</strong> JavaScript syntax, start-time editor controls and saved-state wiring, marker offset recalculation paths, structural checks for generated MIDI, REAPER, and marked-WAV files, and the free-run/MTC drift monitor logic. <strong>Not yet confirmed:</strong> live drift calibration against a running DAW, imports in every supported DAW version, or end-to-end loopback behavior across all OS/browser combinations.</p>
           <p><strong>Version tracking:</strong> Beta 1.3 is the current feature baseline, updated 2026-12-10. Add a dated entry here whenever behavior changes; increment the beta label for a release milestone. Keep controller preset JSON versions separate from the app version.</p>
           <div class="beta-change-entry"><strong>Beta 1.3 · 2026-12-10</strong><span>Adapted controller tools to browser capabilities. Unsupported browsers now hide MIDI setup and offer keyboard-event mapping for USB/Bluetooth HID keypads and footswitches, with mode-aware actions and a three-second Stop hold.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1.3 · 2026-12-10</strong><span>Added named controller profiles that save keyboard and MIDI assignments together, persist on the device, and support JSON import/export for moving profiles between browsers or devices.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1.3 · 2026-12-10</strong><span>Moved theme and welcome preferences to persistent local browser storage, changed the welcome-seen flag to tab session storage, and removed the redundant session-expiry cookie. Legacy preference cookies migrate automatically.</span></div>
           <div class="beta-change-entry"><strong>Beta 1 · 2026-12-06</strong><span>Added non-blocking, editable second-half timecode offsets for free-run concerts; first-load product/mode welcome with optional one-year cookie dismissal; saved dark/light themes; and clear Hold to Stop text during the stop countdown.</span></div>
           <div class="beta-change-entry"><strong>Beta 1 · 2026-12-07</strong><span>Added 48-hour browser-local recovery for both marker histories and counters, paused-clock restoration after closing the tracker, and opened the Manual in a separate tab.</span></div>
           <div class="beta-change-entry"><strong>Beta 1 · 2026-12-08</strong><span>Added REAPER-compatible marker CSV for Merge imports and a separate 120 BPM / 960 PPQ MIDI export. Preserved the original REAPER .rpp and Pro Tools SMPTE MIDI exports.</span></div>

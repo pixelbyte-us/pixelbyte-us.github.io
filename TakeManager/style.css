@@ -593,12 +593,40 @@ h2 {
   line-height:1.45
 }
 .keyboard-controller-status {
+  display:flex;
+  align-items:flex-start;
+  gap:8px;
   min-height:18px;
   margin:8px 0 12px;
   color:#91a2b6;
   font-size:11px;
   line-height:1.45
 }
+.keyboard-status-light {
+  flex:none;
+  width:8px;
+  height:8px;
+  margin-top:4px;
+  border-radius:50%;
+  background:#a88a56;
+  box-shadow:0 0 0 3px #a88a5620
+}
+.keyboard-controller-status[data-state="received"] .keyboard-status-light {
+  background:#68ad86;
+  box-shadow:0 0 0 3px #68ad8624
+}
+.keyboard-troubleshooting {
+  margin:0 0 12px;
+  padding:9px 11px;
+  border:1px solid #34383e;
+  border-radius:7px;
+  color:#aab5c3;
+  font-size:11px;
+  line-height:1.5
+}
+.keyboard-troubleshooting summary { color:#d0d7df;font-weight:700;cursor:pointer }
+.keyboard-troubleshooting ul { margin:8px 0 0;padding-left:18px }
+.keyboard-troubleshooting li + li { margin-top:4px }
 .daw-sync-panel {
   margin:12px 0 0;
   padding:20px 22px;
@@ -1605,6 +1633,27 @@ body.is-recording .session-label {
   font-size:10px;
   line-height:1.45
 }
+.controller-profile-manager {
+  margin-top:16px;
+  padding:14px;
+  border:1px solid #343b45;
+  border-radius:9px;
+  background:#101317
+}
+.controller-profile-manager h3 { margin:0;color:#d5deea;font-size:13px }
+.controller-profile-manager > p:not(.midi-preset-help) { margin:5px 0 10px;color:#929daa;font-size:10px;line-height:1.45 }
+.controller-profile-fields { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px }
+.controller-profile-fields label { display:grid;gap:5px;min-width:0;color:#8f9bac;font-size:9px;font-weight:750;letter-spacing:.1em }
+.controller-profile-fields input,
+.controller-profile-fields select {
+  width:100%;min-width:0;min-height:36px;padding:0 9px;border:1px solid #3b424c;border-radius:6px;
+  background:#171a1f;color:#e4e8ed;font:inherit;font-size:11px;letter-spacing:normal
+}
+.controller-profile-fields input:focus-visible,
+.controller-profile-fields select:focus-visible { outline:2px solid #7aa4ca;outline-offset:2px }
+.controller-profile-actions { grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:10px }
+.controller-profile-actions .midi-preset-button { min-height:36px;padding:6px 8px;font-size:10px }
+.controller-profile-manager .midi-preset-help { margin-top:8px }
 
 @media(max-width:820px) {
   .midi-learn-list {
@@ -3838,9 +3887,9 @@ html.light-theme .history-time-format { color:#837665 }
 .session-memory-controls {
   display:grid;
   grid-template-columns:minmax(0,1fr) auto;
-  align-items:end;
+  align-items:start;
   gap:8px;
-  width:min(560px,64vw);
+  width:min(460px,48vw);
   max-width:100%;
   margin-top:12px
 }
@@ -3865,7 +3914,7 @@ html.light-theme .history-time-format { color:#837665 }
   font-size:11px
 }
 .session-memory-controls select { padding:6px 8px }
-.session-new-button { padding:0 10px;cursor:pointer;font-weight:700 }
+.session-new-button { align-self:start;margin-top:16px;padding:0 10px;cursor:pointer;font-weight:700 }
 .session-new-button:hover { border-color:#579bd2;box-shadow:0 3px 10px #278ceb25 }
 .session-memory-controls select:focus-visible,
 .session-new-button:focus-visible { outline:2px solid #7aa4ca;outline-offset:2px }
@@ -3905,9 +3954,35 @@ html.light-theme .session-new-button {
 }
 html.light-theme .button-label-stack small { color:#83786b }
 html.light-theme .session-new-button:hover { border-color:#9e8769;box-shadow:0 3px 10px #80684a2a }
+html.light-theme .keyboard-status-light { background:#aa8753;box-shadow:0 0 0 3px #aa875322 }
+html.light-theme .keyboard-controller-status[data-state="received"] .keyboard-status-light { background:#638d67;box-shadow:0 0 0 3px #638d6724 }
+html.light-theme .keyboard-troubleshooting { border-color:#d3c5b2;color:#6c6255 }
+html.light-theme .keyboard-troubleshooting summary { color:#51463b }
+html.light-theme .controller-profile-manager { border-color:#d2c5b3;background:#f1ece4 }
+html.light-theme .controller-profile-manager h3 { color:#51463b }
+html.light-theme .controller-profile-manager > p:not(.midi-preset-help) { color:#766b5e }
+html.light-theme .controller-profile-fields label { color:#756958 }
+html.light-theme .controller-profile-fields input,
+html.light-theme .controller-profile-fields select { border-color:#c6b8a5;background:#faf7f1;color:#443b33 }
+html.light-theme .controller-profile-manager .midi-preset-help { color:#776b5e }
+html.light-theme .midi-preset-button {
+  border-color:#c7b9a6;
+  background:#f6f1e9;
+  color:#584c40;
+  box-shadow:0 2px 5px #57452e20,inset 0 1px #ffffffaa
+}
+html.light-theme .midi-preset-button:hover {
+  border-color:#a58d70;
+  background:#eee5d8;
+  box-shadow:0 3px 10px #80684a2a
+}
+html.light-theme .midi-preset-button:focus-visible { outline-color:#977957 }
+html.light-theme .midi-preset-help { color:#776b5e }
 
 @media(max-width:560px) {
   .session-memory-controls { width:min(100%,420px);grid-template-columns:minmax(0,1fr) auto }
+  .controller-profile-fields { grid-template-columns:1fr }
+  .controller-profile-actions { grid-template-columns:repeat(2,minmax(0,1fr)) }
 }
 .free-run-rate-control {
   display:flex;
