@@ -3789,6 +3789,19 @@ html.light-theme .sequoia-audio-options select {
   letter-spacing:.04em;
   white-space:nowrap
 }
+.clock-recovery-status {
+  flex:none;
+  padding:2px 5px;
+  border:1px solid #a8873e88;
+  border-radius:5px;
+  background:#a8873e18;
+  color:#d7b765;
+  font-size:8px;
+  font-weight:750;
+  letter-spacing:.04em;
+  white-space:nowrap
+}
+.clock-recovery-status[hidden] { display:none !important }
 .timecode-rate-selector {
   display:flex;
   align-items:center;
@@ -3838,6 +3851,7 @@ html.light-theme .retime-session-button {
 html.light-theme .retime-session-button:hover { border-color:#9e8769;box-shadow:0 3px 10px #80684a2a }
 .timer-topline .live-label { flex:none }
 html.light-theme .timecode-rate { color:#837665 }
+html.light-theme .clock-recovery-status { border-color:#a78857;background:#efe5d5;color:#765d37 }
 html.light-theme .timecode-rate-selector { color:#837665 }
 html.light-theme .timecode-rate-selector select {
   border-color:#c2b39f;

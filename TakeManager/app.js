@@ -8,6 +8,7 @@
  */
 
 const timecode = document.querySelector("#timecode");
+const clockRecoveryStatus = document.querySelector("#clock-recovery-status");
 const timecodeRate = document.querySelector("#timecode-rate");
 const timerCard = document.querySelector("#timer-card");
 const historyPanel = document.querySelector("#history-panel");
@@ -188,6 +189,11 @@ let screenWakeLockRequest = null;
 let screenWakeLockState = "idle";
 let clockRefreshLastAt = performance.now();
 const clockRefreshGaps = [];
+let backgroundClockCheckpoint = null;
+let lastBackgroundClockRecoveryMs = 0;
+let backgroundClockRecoveryCount = 0;
+let activeInputTimestamp = null;
+const inputEventDelays = [];
 let mtcDriftBaselineFrame = null;
 let mtcDriftBaselineAt = 0;
 let mtcDriftLastSampleAt = 0;
@@ -355,15 +361,17 @@ function learnKeyboardMapping(event) {
   return true;
 }
 
-function runKeyboardControllerAction(action, code) {
-  if (!isControllerActionAvailable(action)) return;
-  if (action === "stop") {
-    if (keyboardStopCodes.has(code)) return;
-    keyboardStopCodes.add(code);
-    beginStopHold("keyboard-controller");
-  } else {
-    midiActions[action]?.();
-  }
+function runKeyboardControllerAction(action, code, event) {
+  return runWithInputTimestamp(event, "keyboard", () => {
+    if (!isControllerActionAvailable(action)) return;
+    if (action === "stop") {
+      if (keyboardStopCodes.has(code)) return;
+      keyboardStopCodes.add(code);
+      beginStopHold("keyboard-controller");
+    } else {
+      midiActions[action]?.();
+    }
+  });
 }
 
 function updateBrowserControllerOptions() {
@@ -430,13 +438,123 @@ function formatMarkerType(type) {
   })[type] || type;
 }
 
-// Return accumulated local run time; stopped intervals do not advance it.
-function getElapsedTime() {
+// Return elapsed time at a browser timestamp; stopped intervals do not advance.
+function getElapsedTimeAt(at = performance.now()) {
   if (activeDawInput) {
-    return latestDawPosition !== null ? getDawPosition().milliseconds : 0;
+    return latestDawPosition !== null ? getDawPosition(at).milliseconds : 0;
   }
   if (!isRecording) return elapsedBeforeRun;
-  return elapsedBeforeRun + (performance.now() - runStartedAt);
+  return elapsedBeforeRun + Math.max(0, at - runStartedAt);
+}
+
+function getElapsedTime() {
+  return getElapsedTimeAt(performance.now());
+}
+
+function getInputEventTimestamp(event) {
+  const currentTime = performance.now();
+  const eventTime = Number(event?.timeStamp);
+  return Number.isFinite(eventTime) && eventTime >= 0 && eventTime <= currentTime + 100
+    ? eventTime
+    : currentTime;
+}
+
+function runWithInputTimestamp(event, source, action) {
+  if (document.visibilityState === "visible" && backgroundClockCheckpoint) reconcileBackgroundClock();
+  const handledAt = performance.now();
+  const eventAt = getInputEventTimestamp(event);
+  const handlingDelayMs = Math.max(0, handledAt - eventAt);
+  inputEventDelays.push({ source, delayMs: handlingDelayMs, handledAt });
+  while (inputEventDelays.length > 120 || (inputEventDelays[0] && handledAt - inputEventDelays[0].handledAt > 5 * 60 * 1000)) {
+    inputEventDelays.shift();
+  }
+  if (handlingDelayMs >= 50) {
+    logDiagnosticEvent("Input Timing", `${source} event reached its handler ${Math.round(handlingDelayMs)} ms after the browser event timestamp.`);
+  }
+  const previous = activeInputTimestamp;
+  activeInputTimestamp = { eventAt, source, handlingDelayMs };
+  try {
+    return action();
+  } finally {
+    activeInputTimestamp = previous;
+    if (betaPanel.open) updateDiagnostics();
+  }
+}
+
+function getCurrentActionTimestamp() {
+  return activeInputTimestamp?.eventAt ?? performance.now();
+}
+
+function getUiInputSource(event) {
+  if (event?.type?.startsWith("key")) return "keyboard";
+  if (event?.pointerType === "touch") return "touch";
+  if (event?.pointerType === "pen") return "pen";
+  if (event?.detail === 0) return "keyboard";
+  return "pointer";
+}
+
+function renderClockRecoveryStatus() {
+  if (!clockRecoveryStatus) return;
+  if (lastBackgroundClockRecoveryMs > 0) {
+    const amount = lastBackgroundClockRecoveryMs >= 1000
+      ? `${(lastBackgroundClockRecoveryMs / 1000).toFixed(1)}s`
+      : `${Math.round(lastBackgroundClockRecoveryMs)}ms`;
+    clockRecoveryStatus.hidden = false;
+    clockRecoveryStatus.textContent = `REC +${amount}`;
+    clockRecoveryStatus.setAttribute("aria-label", `Background clock recovered approximately ${amount}. Verify against the DAW.`);
+    clockRecoveryStatus.title = "Free-run recovered a monotonic-clock pause using system wall time. Confirm against the DAW; a system clock adjustment could affect this estimate.";
+    return;
+  }
+  if (isRecording && !activeDawInput && ["unsupported", "unavailable"].includes(screenWakeLockState)) {
+    clockRecoveryStatus.hidden = false;
+    clockRecoveryStatus.textContent = "KEEP AWAKE";
+    clockRecoveryStatus.setAttribute("aria-label", "Screen Wake Lock is unavailable. Keep the tracker visible and prevent the device from sleeping.");
+    clockRecoveryStatus.title = "This browser could not keep the screen awake. Keep the tracker visible and prevent Auto-Lock; if the page is suspended, free-run will estimate missing time on return.";
+    return;
+  }
+  if (lastBackgroundClockRecoveryMs <= 0) {
+    clockRecoveryStatus.hidden = true;
+    clockRecoveryStatus.textContent = "";
+    clockRecoveryStatus.removeAttribute("title");
+    clockRecoveryStatus.removeAttribute("aria-label");
+  }
+}
+
+function reconcileBackgroundClock() {
+  const checkpoint = backgroundClockCheckpoint;
+  backgroundClockCheckpoint = null;
+  if (!checkpoint || !checkpoint.wasRunning || activeDawInput || !isRecording) return;
+  const monotonicElapsed = Math.max(0, performance.now() - checkpoint.performanceAt);
+  const wallElapsed = Date.now() - checkpoint.wallAt;
+  const missingElapsed = wallElapsed - monotonicElapsed;
+  if (missingElapsed > 20) {
+    elapsedBeforeRun += missingElapsed;
+    lastBackgroundClockRecoveryMs = missingElapsed;
+    backgroundClockRecoveryCount += 1;
+    const amount = missingElapsed >= 1000 ? `${(missingElapsed / 1000).toFixed(2)} seconds` : `${Math.round(missingElapsed)} ms`;
+    logDiagnosticEvent("Clock Recovery", `Added about ${amount} from system time after background/sleep; verify against the DAW.`);
+    showToast(`Clock recovered about ${amount} after backgrounding · verify against DAW`);
+    renderClockRecoveryStatus();
+    scheduleSessionBackup();
+  } else if (missingElapsed < -20) {
+    logDiagnosticEvent("Clock Recovery", `System wall time trails the monotonic clock by about ${Math.round(Math.abs(missingElapsed))} ms after backgrounding; no negative correction was applied.`);
+    showToast("Clock check · no negative background correction applied");
+  }
+}
+
+function getInputDelaySummary() {
+  const now = performance.now();
+  const sources = ["touch", "pointer", "keyboard", "midi"];
+  const reports = sources.map((source) => {
+    const values = inputEventDelays
+      .filter((sample) => sample.source === source && now - sample.handledAt <= 5 * 60 * 1000)
+      .map((sample) => sample.delayMs)
+      .sort((a, b) => a - b);
+    if (!values.length) return null;
+    const p95 = values[Math.min(values.length - 1, Math.ceil(values.length * 0.95) - 1)];
+    return `${source} p95/max ${Math.round(p95)}/${Math.round(values[values.length - 1])} ms`;
+  }).filter(Boolean);
+  return reports.length ? reports.join(" · ") : "No recent control inputs measured";
 }
 
 // Free-run segments share the configured rate, latched on the first Record.
@@ -913,12 +1031,14 @@ function frameIndexToTimecode(frameIndex, rate, wrapHours = true) {
   return `${[hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":")}${separator}${String(frame).padStart(2, "0")}`;
 }
 
-function getDawPosition() {
+function getDawPosition(at = performance.now()) {
   const rate = selectedFrameRate();
   if (!rate || latestDawPosition === null) return { milliseconds: 0, frameIndex: 0, timecode: "00:00:00:00", rate };
-  const runningFrames = dawTransportPlaying && !dawNeedsRelock
-    ? dawPlaybackDirection * Math.floor(Math.max(0, performance.now() - latestDawPositionAt) * rate.fps / 1000)
-    : 0;
+  const deltaMs = at - latestDawPositionAt;
+  const frameDelta = deltaMs >= 0
+    ? Math.floor(deltaMs * rate.fps / 1000)
+    : Math.ceil(deltaMs * rate.fps / 1000);
+  const runningFrames = dawTransportPlaying && !dawNeedsRelock ? dawPlaybackDirection * frameDelta : 0;
   const frameIndex = Math.max(0, latestDawPosition + runningFrames + dawMarkerOffsetFrames);
   const milliseconds = frameIndex * 1000 / rate.fps;
   return { milliseconds, frameIndex, timecode: frameIndexToTimecode(frameIndex, rate), rate };
@@ -1101,21 +1221,25 @@ function sampleMtcClockDrift(frameIndex, at, rate) {
   };
 }
 
+// A Screen Wake Lock keeps the display from idling; it is not background runtime.
 async function syncScreenWakeLock() {
   if (!isRecording || document.visibilityState !== "visible") {
     if (screenWakeLock) {
       const lock = screenWakeLock;
       screenWakeLock = null;
       screenWakeLockState = document.visibilityState === "visible" ? "released" : "suspended";
+      renderClockRecoveryStatus();
       try { await lock.release(); } catch { /* The browser may already have released it. */ }
       updateDiagnostics();
     }
     if (!isRecording && !screenWakeLock) screenWakeLockState = "idle";
+    renderClockRecoveryStatus();
     return;
   }
   if (!navigator.wakeLock?.request) {
     if (screenWakeLockState !== "unsupported") {
       screenWakeLockState = "unsupported";
+      renderClockRecoveryStatus();
       updateDiagnostics();
     }
     return;
@@ -1138,17 +1262,20 @@ async function syncScreenWakeLock() {
       if (screenWakeLock !== lock) return;
       screenWakeLock = null;
       screenWakeLockState = isRecording ? "unavailable" : "idle";
+      renderClockRecoveryStatus();
       updateDiagnostics();
     }, { once: true });
   } catch {
     screenWakeLockState = "unavailable";
+    renderClockRecoveryStatus();
   } finally {
     screenWakeLockRequest = null;
+    renderClockRecoveryStatus();
     updateDiagnostics();
   }
 }
 
-function setDawTransport(playing) {
+function setDawTransport(playing, receivedAt = performance.now()) {
   const wasPlaying = dawTransportPlaying;
   if (wasPlaying !== playing) resetMtcDriftRun();
   if (activeDawInput && playing && !wasPlaying) {
@@ -1157,7 +1284,7 @@ function setDawTransport(playing) {
   }
   if (playing && !dawTransportPlaying) dawPlaybackDirection = 1;
   dawTransportPlaying = playing;
-  lastDawSignalAt = performance.now();
+  lastDawSignalAt = receivedAt;
   updateSyncConnectionIndicator();
   if (wasPlaying !== playing) {
     logDiagnosticEvent("Transport", `${playing ? "Play" : "Stop"} received${hasReceivedMmcTransport ? " from MMC" : " inferred from moving MTC"}.`);
@@ -1172,7 +1299,7 @@ function setDawTransport(playing) {
   }
 }
 
-function acceptMtcTimecode(hours, minutes, seconds, frames, rateCode) {
+function acceptMtcTimecode(hours, minutes, seconds, frames, rateCode, receivedAt = performance.now()) {
   const priorRateId = detectedMtcRate?.id || null;
   detectedMtcRate = rateFromCode(rateCode);
   const rate = selectedFrameRate();
@@ -1189,7 +1316,7 @@ function acceptMtcTimecode(hours, minutes, seconds, frames, rateCode) {
     const continuousDifference = rawFrame + dawDayOffset - previousPosition;
     if (Math.abs(continuousDifference) > 0) {
       dawPlaybackDirection = Math.sign(continuousDifference);
-      lastMtcMovementAt = performance.now();
+      lastMtcMovementAt = receivedAt;
       // If no MMC transport has arrived (for example, the app connected mid-play),
       // moving timecode is a useful fallback. Stationary MTC alone does not
       // count as running because a DAW may continue sending while stopped.
@@ -1205,7 +1332,7 @@ function acceptMtcTimecode(hours, minutes, seconds, frames, rateCode) {
   lastRawDawFrame = rawFrame;
   latestDawPosition = rawFrame + dawDayOffset;
   dawNeedsRelock = false;
-  latestDawPositionAt = performance.now();
+  latestDawPositionAt = receivedAt;
   sampleMtcClockDrift(latestDawPosition, latestDawPositionAt, rate);
   lastDawSignalAt = latestDawPositionAt;
   if (!hasLoggedFirstTimecode) {
@@ -1225,7 +1352,7 @@ function acceptMtcTimecode(hours, minutes, seconds, frames, rateCode) {
   updateDisplay();
 }
 
-function handleMtcQuarterFrame(data) {
+function handleMtcQuarterFrame(data, receivedAt = performance.now()) {
   const piece = data[1] & 0x7f;
   const index = (piece >> 4) & 0x07;
   const previousIndex = lastMtcPiece;
@@ -1245,11 +1372,11 @@ function handleMtcQuarterFrame(data) {
   const minutes = mtcNibbles[4] | ((mtcNibbles[5] & 0x03) << 4);
   const hours = mtcNibbles[6] | ((mtcNibbles[7] & 0x01) << 4);
   const rateCode = (mtcNibbles[7] >> 1) & 0x03;
-  acceptMtcTimecode(hours, minutes, seconds, frame, rateCode);
+  acceptMtcTimecode(hours, minutes, seconds, frame, rateCode, receivedAt);
   mtcReceivedMask = 0;
 }
 
-function handleMmc(data) {
+function handleMmc(data, receivedAt = performance.now()) {
   if (data.length < 6 || data[0] !== 0xf0 || data[1] !== 0x7f || data[3] !== 0x06) return;
   const command = data[4];
   if (command === 0x02 || command === 0x03) {
@@ -1257,13 +1384,13 @@ function handleMmc(data) {
     hasReceivedMmcTransport = true;
     updateSysexStatusIndicator();
     if (firstMmc) logDiagnosticEvent("MMC / SysEx", "MMC transport messages received; explicit Play/Stop is available.");
-    setDawTransport(true);
+    setDawTransport(true, receivedAt);
   } else if (command === 0x01) {
     const firstMmc = !hasReceivedMmcTransport;
     hasReceivedMmcTransport = true;
     updateSysexStatusIndicator();
     if (firstMmc) logDiagnosticEvent("MMC / SysEx", "MMC transport messages received; explicit Play/Stop is available.");
-    setDawTransport(false);
+    setDawTransport(false, receivedAt);
   }
 }
 
@@ -1313,16 +1440,17 @@ function toggleRecording() {
     showToast(`Transport is controlled by ${getDawProfileName()} while sync is connected`);
     return;
   }
+  const actionAt = getCurrentActionTimestamp();
   if (isRecording) {
     cancelStopHold();
-    elapsedBeforeRun = getElapsedTime();
+    elapsedBeforeRun = getElapsedTimeAt(actionAt);
     isRecording = false;
     renderActiveMarkerLog();
   } else {
     if (!localSessionFrameRate) localSessionFrameRate = getConfiguredFreeRunFrameRate();
     startPendingManualSegment();
     hasStarted = true;
-    runStartedAt = performance.now();
+    runStartedAt = actionAt;
     isRecording = true;
     renderActiveMarkerLog();
   }
@@ -1491,8 +1619,9 @@ function closeBetaPanel() {
 // Add a timestamped row. Markers are allowed before, during, or after recording.
 function addMarker(type, symbol, takeLabel = getCurrentMarkerLabel()) {
   if (!canAddMarkerNow()) return false;
-  const dawPosition = activeDawInput && latestDawPosition !== null ? getDawPosition() : null;
-  const localElapsedMs = activeDawInput ? null : getElapsedTime();
+  const actionAt = getCurrentActionTimestamp();
+  const dawPosition = activeDawInput && latestDawPosition !== null ? getDawPosition(actionAt) : null;
+  const localElapsedMs = activeDawInput ? null : getElapsedTimeAt(actionAt);
   const activeSegment = !activeDawInput && currentManualSegmentId !== null
     ? manualTimecodeSegments.get(currentManualSegmentId)
     : null;
@@ -1508,7 +1637,7 @@ function addMarker(type, symbol, takeLabel = getCurrentMarkerLabel()) {
     timeSegmentId: activeSegment?.markerId ?? null,
     sessionElapsedMs: localElapsedMs,
     segmentElapsedMs: activeSegment?.startElapsedMs !== null && activeSegment ? Math.max(0, localElapsedMs - activeSegment.startElapsedMs) : null,
-    elapsedMs: clockPosition?.milliseconds ?? getElapsedTime(),
+    elapsedMs: clockPosition?.milliseconds ?? getElapsedTimeAt(actionAt),
     timelineFrame: clockPosition?.frameIndex ?? null,
     timecode: clockPosition?.timecode ?? null,
     frameRate: clockPosition?.rate?.label ?? null,
@@ -1780,7 +1909,7 @@ function bindLongPressMarkerAction(button, action, skipAction) {
       event.stopImmediatePropagation();
       return;
     }
-    action();
+    runWithInputTimestamp(event, getUiInputSource(event), action);
   });
 }
 
@@ -1867,6 +1996,8 @@ function getSavedThemePreference() {
 
 let sessionBackupTimeout = null;
 let sessionSaveWarningShown = false;
+let lastSessionStorageWriteMs = 0;
+let maxSessionStorageWriteMs = 0;
 
 function scheduleSessionBackup() {
   window.clearTimeout(sessionBackupTimeout);
@@ -1891,6 +2022,11 @@ function createSessionSnapshot(savedAt = Date.now()) {
     concertSkipEvents,
     retimeUndo,
     nextMarkerId,
+    lastBackgroundClockRecoveryMs,
+    backgroundClockRecoveryCount,
+    backgroundClockCheckpoint: backgroundClockCheckpoint?.wasRunning
+      ? { wallAt: backgroundClockCheckpoint.wallAt, wasRunning: true }
+      : null,
     localSessionFrameRateId: localSessionFrameRate?.id ?? null,
     sessionStartFrame,
     sessionStartTimecode,
@@ -1933,6 +2069,7 @@ function renderSessionMemorySelector() {
 
 function saveSessionBackup() {
   const savedAt = Date.now();
+  const storageWriteStartedAt = performance.now();
   if (!activeMemoryId) activeMemoryId = createSessionMemoryId();
   const snapshot = createSessionSnapshot(savedAt);
   const name = sessionNameInput.value.slice(0, 80);
@@ -1947,9 +2084,16 @@ function saveSessionBackup() {
 
   try {
     localStorage.setItem(SESSION_COLLECTION_KEY, JSON.stringify({ version: 1, activeSessionId: activeMemoryId, sessions: sessionMemories }));
+    lastSessionStorageWriteMs = performance.now() - storageWriteStartedAt;
+    maxSessionStorageWriteMs = Math.max(maxSessionStorageWriteMs, lastSessionStorageWriteMs);
+    if (lastSessionStorageWriteMs >= 50) {
+      logDiagnosticEvent("Session Storage", `Synchronous save took ${Math.round(lastSessionStorageWriteMs)} ms.`);
+    }
     localStorage.removeItem(SESSION_BACKUP_KEY);
     sessionSaveWarningShown = false;
   } catch {
+    lastSessionStorageWriteMs = performance.now() - storageWriteStartedAt;
+    maxSessionStorageWriteMs = Math.max(maxSessionStorageWriteMs, lastSessionStorageWriteMs);
     // Preserve the previous on-disk collection and tell the operator that the
     // latest changes are only in memory until browser storage is available.
     if (!sessionSaveWarningShown) {
@@ -1980,12 +2124,29 @@ function applySessionSnapshot(backup) {
   retimeUndo = backup.retimeUndo && typeof backup.retimeUndo === "object" && rateById(backup.retimeUndo.rateId)
     ? backup.retimeUndo
     : null;
+  lastBackgroundClockRecoveryMs = Number.isFinite(backup.lastBackgroundClockRecoveryMs) ? Math.max(0, backup.lastBackgroundClockRecoveryMs) : 0;
+  backgroundClockRecoveryCount = Number.isFinite(backup.backgroundClockRecoveryCount) ? Math.max(0, backup.backgroundClockRecoveryCount) : 0;
+  renderClockRecoveryStatus();
   sessionMode = backup.sessionMode === "recording" ? "recording" : "concert";
   sessionNameInput.value = typeof backup.sessionName === "string" ? backup.sessionName.slice(0, 80) : "";
   hasStarted = Boolean(backup.hasStarted);
   isRecording = false;
   elapsedBeforeRun = Number.isFinite(backup.elapsedMs) ? Math.max(0, backup.elapsedMs) : 0;
   runStartedAt = 0;
+  const savedBackgroundCheckpoint = backup.backgroundClockCheckpoint;
+  if (savedBackgroundCheckpoint?.wasRunning && Number.isFinite(savedBackgroundCheckpoint.wallAt)) {
+    const recoveredMs = Date.now() - savedBackgroundCheckpoint.wallAt;
+    if (recoveredMs > 20 && recoveredMs <= SESSION_BACKUP_TTL_MS) {
+      elapsedBeforeRun += recoveredMs;
+      lastBackgroundClockRecoveryMs = recoveredMs;
+      backgroundClockRecoveryCount += 1;
+      logDiagnosticEvent("Clock Recovery", `Added about ${(recoveredMs / 1000).toFixed(2)} seconds from system time after restoring a backgrounded session; verify against the DAW.`);
+      showToast("Clock recovered after background suspension · verify against DAW");
+    } else if (recoveredMs < -20) {
+      logDiagnosticEvent("Clock Recovery", "System wall time moved backward since the background checkpoint; no negative correction was applied.");
+    }
+  }
+  renderClockRecoveryStatus();
   manualTimecodeSegments.clear();
   for (const savedSegment of Array.isArray(backup.manualSegments) ? backup.manualSegments : []) {
     if (!savedSegment || typeof savedSegment !== "object") continue;
@@ -2087,6 +2248,7 @@ function switchSessionMemory(memoryId) {
 }
 
 window.addEventListener("pagehide", () => {
+  if (backgroundClockCheckpoint) reconcileBackgroundClock();
   if (isRecording && !activeDawInput) {
     elapsedBeforeRun = getElapsedTime();
     isRecording = false;
@@ -2101,9 +2263,14 @@ window.addEventListener("pagehide", () => {
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
+    reconcileBackgroundClock();
     if (isRecording && !screenWakeLock) screenWakeLockState = "idle";
     updateDisplay();
   } else {
+    backgroundClockCheckpoint = isRecording && !activeDawInput
+      ? { performanceAt: performance.now(), wallAt: Date.now(), wasRunning: true }
+      : null;
+    if (isRecording && !activeDawInput) saveSessionBackup();
     void syncScreenWakeLock();
     updateDiagnostics();
   }
@@ -2187,6 +2354,28 @@ function setDiagnostic(id, state, label) {
   text.textContent = label;
 }
 
+function getScreenWakeLockDiagnostic() {
+  if (isRecording && document.visibilityState !== "visible") {
+    return { state: "warning", label: "Page backgrounded · OS may suspend it" };
+  }
+  if (screenWakeLockState === "active") {
+    return { state: "connected", label: "Active · screen should stay on" };
+  }
+  if (screenWakeLockState === "requesting") {
+    return { state: "waiting", label: "Requesting screen-on lock" };
+  }
+  if (screenWakeLockState === "suspended") {
+    return { state: "warning", label: "Suspended in background · return to tracker" };
+  }
+  if (screenWakeLockState === "unsupported") {
+    return { state: "blocked", label: "Unsupported · use device Auto-Lock settings" };
+  }
+  if (screenWakeLockState === "unavailable") {
+    return { state: "blocked", label: "Unavailable or released · check Auto-Lock" };
+  }
+  return { state: "unknown", label: isRecording ? "Not currently held" : "Not requested while paused" };
+}
+
 function getBrowserCompatibilitySummary() {
   const agent = navigator.userAgent;
   const browserInfo = /Edg\/([\d.]+)/.exec(agent) || /Chrome\/([\d.]+)/.exec(agent) || /Firefox\/([\d.]+)/.exec(agent);
@@ -2225,6 +2414,10 @@ function getDiagnosticSnapshot() {
     `Transport: ${activeDawInput ? dawNeedsRelock ? "playing (waiting for fresh MTC after MMC Play)" : dawTransportPlaying ? hasReceivedMmcTransport ? "playing (MMC)" : "playing (inferred from MTC)" : hasReceivedMmcTransport ? "stopped (MMC)" : "unknown / stopped" : "not connected"}`,
     `MMC / SysEx: ${sysexState}`,
     `Marker clock: ${clockState}`,
+    `Screen wake lock: ${getScreenWakeLockDiagnostic().label}`,
+    `Background recovery: ${backgroundClockRecoveryCount ? `${backgroundClockRecoveryCount} correction(s); latest +${Math.round(lastBackgroundClockRecoveryMs)} ms from system wall time. Verify against the DAW.` : "none this session"}`,
+    `Input event handling: ${getInputDelaySummary()} (event timestamp to handler only; excludes physical and human response latency)`,
+    `Session save: latest ${lastSessionStorageWriteMs.toFixed(1)} ms · max ${maxSessionStorageWriteMs.toFixed(1)} ms (synchronous localStorage write)`,
     `Largest recent display refresh gap: ${clockRefreshGaps.length ? `${Math.round(Math.max(...clockRefreshGaps))} ms` : "not sampled"} (display responsiveness only; not clock drift)`,
     `Frame-rate setting: ${activeSegment?.rate.label || localSessionFrameRate?.label || (activeDawInput ? selectedFrameRate()?.label : getConfiguredFreeRunFrameRate().label) || "30 fps default"}`,
     "Privacy: marker names, marker history, MIDI device names, and device identifiers are excluded.",
@@ -2278,9 +2471,21 @@ function updateDiagnostics() {
   const sysexLabel = sysexStatusLabel.textContent;
   setDiagnostic("sysex", sysexState === "connected" ? "connected" : sysexState === "blocked" || sysexState === "disconnected" ? "blocked" : sysexState === "warning" || sysexState === "waiting" ? "warning" : "unknown", sysexLabel);
 
+  const wakeLock = getScreenWakeLockDiagnostic();
+  setDiagnostic("wake", wakeLock.state, wakeLock.label);
+
   const refreshGap = clockRefreshGaps.length ? Math.round(Math.max(...clockRefreshGaps)) : 0;
+  const recentInputSamples = inputEventDelays.filter((sample) => performance.now() - sample.handledAt <= 5 * 60 * 1000);
+  const worstInputDelay = recentInputSamples.length ? Math.max(...recentInputSamples.map((sample) => sample.delayMs)) : 0;
+  const inputDelayState = !recentInputSamples.length ? "waiting" : worstInputDelay >= 50 ? "warning" : "connected";
+  const inputDelayLabel = `${getInputDelaySummary()} · event-to-handler only`;
+  setDiagnostic("input", inputDelayState, inputDelayLabel);
+  const storageState = lastSessionStorageWriteMs === 0 ? "waiting" : lastSessionStorageWriteMs >= 50 ? "warning" : "connected";
+  setDiagnostic("storage", storageState, lastSessionStorageWriteMs === 0
+    ? "No save measured"
+    : `latest ${lastSessionStorageWriteMs.toFixed(1)} ms · max ${maxSessionStorageWriteMs.toFixed(1)} ms`);
   const wakeLabel = document.visibilityState !== "visible" ? "tab backgrounded" : !isRecording ? "released while paused" : screenWakeLockState === "active" ? "screen awake" : screenWakeLockState === "requesting" ? "requesting screen lock" : screenWakeLockState === "suspended" ? "suspended in background" : screenWakeLockState === "unsupported" ? "wake lock unsupported" : screenWakeLockState === "unavailable" ? "wake lock unavailable" : "screen lock not held";
-  const localClockState = isRecording && (document.visibilityState !== "visible" || screenWakeLockState !== "active") ? "warning" : "ready";
+  const localClockState = isRecording && (document.visibilityState !== "visible" || screenWakeLockState !== "active" || backgroundClockRecoveryCount > 0) ? "warning" : "ready";
   const driftElapsedMinutes = mtcDriftBaselineAt ? (performance.now() - mtcDriftBaselineAt) / 60000 : 0;
   const currentRateId = selectedFrameRate()?.id || detectedMtcRate?.id;
   const driftEstimateText = lastMtcDriftEstimate && lastMtcDriftEstimate.rateId === currentRateId
@@ -2293,7 +2498,7 @@ function updateDiagnostics() {
       : `drift baseline ${Math.min(15, driftElapsedMinutes).toFixed(0)}/15 min`;
   const clockLabel = activeDawInput
     ? latestDawPosition === null ? "DAW selected · awaiting MTC" : dawNeedsRelock ? "DAW Play · awaiting fresh MTC" : `${currentDriftReport} · MTC update ${Math.round(performance.now() - latestDawPositionAt)} ms ago`
-    : `${activeSegment?.startFrame != null ? "Manual anchor" : "Free-run"} · monotonic · UI gap ${refreshGap} ms · ${wakeLabel} · DAW drift unmeasured`;
+    : `${activeSegment?.startFrame != null ? "Manual anchor" : "Free-run"} · monotonic · UI gap ${refreshGap} ms · ${wakeLabel}${backgroundClockRecoveryCount ? ` · recovered +${Math.round(lastBackgroundClockRecoveryMs)} ms from system clock` : ""} · DAW drift unmeasured`;
   const driftWarning = lastMtcDriftEstimate?.runId === mtcDriftRunId && lastMtcDriftEstimate?.rateId === currentRateId && Math.abs(lastMtcDriftEstimate.projectedFrames) > 1.5;
   setDiagnostic("clock", activeDawInput ? latestDawPosition === null || dawNeedsRelock ? "waiting" : timecodeState === "lost" ? "lost" : driftWarning ? "warning" : "connected" : localClockState, clockLabel);
   const exportRate = activeSegment?.rate.label || localSessionFrameRate?.label || (activeDawInput ? selectedFrameRate()?.label : getConfiguredFreeRunFrameRate().label) || "30 fps default";
@@ -2329,6 +2534,9 @@ function resetSession() {
   sessionStartTimecode = "";
   localSessionFrameRate = null;
   retimeUndo = null;
+  lastBackgroundClockRecoveryMs = 0;
+  backgroundClockRecoveryCount = 0;
+  renderClockRecoveryStatus();
   currentManualSegmentId = null;
   pendingManualSegmentId = null;
   nextMarkerId = 1;
@@ -3094,14 +3302,15 @@ function bindMidiInputs() {
 
 function handleDawMidiMessage(event) {
   const data = event.data;
+  const receivedAt = getInputEventTimestamp(event);
   if (data[0] === 0xf1 && data.length >= 2) {
-    lastDawSignalAt = performance.now();
+    lastDawSignalAt = receivedAt;
     updateSyncConnectionIndicator();
-    handleMtcQuarterFrame(data);
+    handleMtcQuarterFrame(data, receivedAt);
   } else if (data[0] === 0xf0) {
-    lastDawSignalAt = performance.now();
+    lastDawSignalAt = receivedAt;
     updateSyncConnectionIndicator();
-    handleMmc(data);
+    handleMmc(data, receivedAt);
   }
 }
 
@@ -3483,11 +3692,11 @@ function handleMidiMessage(event) {
 
   if (matchedAction && midiActions[matchedAction]) {
     heldMidiButtons.add(pressKey);
-    midiActions[matchedAction]();
+    runWithInputTimestamp(event, "midi", () => midiActions[matchedAction]());
   } else if (matchedAction === "stop") {
     heldMidiButtons.add(pressKey);
     activeMidiStopKeys.add(pressKey);
-    beginStopHold("midi");
+    runWithInputTimestamp(event, "midi", () => beginStopHold("midi"));
   }
 }
 
@@ -3678,7 +3887,7 @@ modeToggleButton.addEventListener("click", toggleSessionMode);
 themeToggleButton.addEventListener("click", () => {
   setColorTheme(themeToggleButton.getAttribute("aria-pressed") === "true" ? "dark" : "light");
 });
-document.querySelector("#record-button").addEventListener("click", toggleRecording);
+document.querySelector("#record-button").addEventListener("click", (event) => runWithInputTimestamp(event, getUiInputSource(event), toggleRecording));
 stopButton.addEventListener("pointerdown", (event) => {
   if (event.button !== 0) return;
   if (stopButton.setPointerCapture) {
@@ -3688,7 +3897,7 @@ stopButton.addEventListener("pointerdown", (event) => {
       // The hold still works when pointer capture is unavailable.
     }
   }
-  beginStopHold("pointer");
+  runWithInputTimestamp(event, getUiInputSource(event), () => beginStopHold("pointer"));
 });
 stopButton.addEventListener("pointerup", () => finishStopHold("pointer"));
 stopButton.addEventListener("pointercancel", () => finishStopHold("pointer"));
@@ -3696,7 +3905,7 @@ stopButton.addEventListener("lostpointercapture", () => finishStopHold("pointer"
 stopButton.addEventListener("keydown", (event) => {
   if ((event.key === " " || event.key === "Enter") && !event.repeat) {
     event.preventDefault();
-    beginStopHold("button-keyboard");
+    runWithInputTimestamp(event, "keyboard", () => beginStopHold("button-keyboard"));
   }
 });
 stopButton.addEventListener("keyup", (event) => {
@@ -3706,12 +3915,12 @@ stopButton.addEventListener("blur", () => {
   if (stopHoldSource === "button-keyboard") cancelStopHold();
 });
 window.addEventListener("blur", handleWindowBlur);
-document.querySelector("#take-button").addEventListener("click", markTake);
-document.querySelector("#false-button").addEventListener("click", markFalseTake);
+document.querySelector("#take-button").addEventListener("click", (event) => runWithInputTimestamp(event, getUiInputSource(event), markTake));
+document.querySelector("#false-button").addEventListener("click", (event) => runWithInputTimestamp(event, getUiInputSource(event), markFalseTake));
 bindLongPressMarkerAction(document.querySelector("#piece-button"), markNewPiece, () => skipConcertNumber("piece"));
 bindLongPressMarkerAction(document.querySelector("#movement-button"), markMovement, () => skipConcertNumber("movement"));
-document.querySelector("#intermission-button").addEventListener("click", markIntermission);
-document.querySelector("#noise-button").addEventListener("click", markNoise);
+document.querySelector("#intermission-button").addEventListener("click", (event) => runWithInputTimestamp(event, getUiInputSource(event), markIntermission));
+document.querySelector("#noise-button").addEventListener("click", (event) => runWithInputTimestamp(event, getUiInputSource(event), markNoise));
 sessionStartTimecodeInput.addEventListener("input", () => {
   const cursor = sessionStartTimecodeInput.selectionStart ?? sessionStartTimecodeInput.value.length;
   const digitsBeforeCursor = countTimecodeDigits(sessionStartTimecodeInput.value.slice(0, cursor));
@@ -3825,39 +4034,39 @@ document.addEventListener("keydown", (event) => {
   if (mappedKeyboardAction) {
     event.preventDefault();
     event.stopImmediatePropagation();
-    runKeyboardControllerAction(mappedKeyboardAction, event.code);
+    runKeyboardControllerAction(mappedKeyboardAction, event.code, event);
     return;
   }
 
   if (key === "r") {
     event.preventDefault();
-    toggleRecording();
+    runWithInputTimestamp(event, "keyboard", toggleRecording);
   } else if (key === "s") {
     event.preventDefault();
-    beginStopHold("keyboard");
+    runWithInputTimestamp(event, "keyboard", () => beginStopHold("keyboard"));
   } else if (key === "t" && sessionMode === "recording") {
     event.preventDefault();
-    markTake();
+    runWithInputTimestamp(event, "keyboard", markTake);
     showToast("Take marker added");
   } else if (key === "f" && sessionMode === "recording") {
     event.preventDefault();
-    markFalseTake();
+    runWithInputTimestamp(event, "keyboard", markFalseTake);
     showToast("False Take marker added");
   } else if (key === "p" && sessionMode === "concert") {
     event.preventDefault();
-    markNewPiece();
+    runWithInputTimestamp(event, "keyboard", markNewPiece);
     showToast("New Piece marker added");
   } else if (key === "m" && sessionMode === "concert") {
     event.preventDefault();
-    markMovement();
+    runWithInputTimestamp(event, "keyboard", markMovement);
     showToast("Movement marker added");
   } else if (key === "i" && sessionMode === "concert") {
     event.preventDefault();
-    markIntermission();
+    runWithInputTimestamp(event, "keyboard", markIntermission);
     showToast("Intermission marker added");
   } else if (key === "n") {
     event.preventDefault();
-    markNoise();
+    runWithInputTimestamp(event, "keyboard", markNoise);
     showToast("Noise marker added");
   }
 });
