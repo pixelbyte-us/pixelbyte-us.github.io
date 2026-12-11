@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#141517">
-  <title>Take Tracker — Beta 1.4</title>
+  <title>Take Tracker — Beta 1.10</title>
   <script>
     (() => {
       let legacyCookie = "";
@@ -18,8 +18,8 @@
       if (savedTheme === "light") document.documentElement.classList.add("light-theme");
     })();
   </script>
-  <link rel="stylesheet" href="./style.css?v=81" type="text/css">
-  <script src="app.js?v=43" defer></script>
+  <link rel="stylesheet" href="./style.css?v=84" type="text/css">
+  <script type="module" src="app.js?v=51"></script>
 </head>
 <body class="live-concert-mode">
   <main class="app-shell">
@@ -31,7 +31,10 @@
         <button class="share-button" id="share-toggle-button" type="button" aria-expanded="false" aria-controls="share-panel">Share</button>
         <button class="topbar-tool-button" id="tools-menu-button" type="button" aria-expanded="false" aria-controls="tools-menu">Tools</button>
         <a class="manual-button" href="./manual.html" target="_blank" rel="noopener">Manual</a>
-        <span class="screen-wake-indicator" id="screen-wake-indicator" data-state="requesting" role="status" aria-live="polite" aria-label="Checking screen-sleep prevention status" title="Screen sleep is prevented while this page is visible when supported. The lock releases when the page is hidden and does not keep background code running."><span class="screen-wake-light" aria-hidden="true"></span><span id="screen-wake-label">CHECKING</span></span>
+        <div class="screen-wake-control">
+          <button class="screen-wake-indicator" id="screen-wake-indicator" type="button" data-state="requesting" aria-expanded="false" aria-controls="screen-wake-tooltip" aria-label="Checking screen-sleep prevention status"><span class="screen-wake-light" aria-hidden="true"></span><span id="screen-wake-label">CHECKING</span></button>
+          <span class="screen-wake-tooltip" id="screen-wake-tooltip" role="tooltip" hidden></span>
+        </div>
         <p class="session-label"><span class="status-dot" id="status-dot"></span><span id="status-text">READY</span></p>
       </div>
     </header>
@@ -45,11 +48,39 @@
         </select>
         <small>Locks at first Record · reset to change</small>
       </label>
+      <div class="tools-menu-setting">
+        <span>Noise marker timing</span>
+        <select id="noise-delay-mode" aria-label="Choose how far back Noise markers are placed">
+          <option value="preset" selected>1 second earlier</option>
+          <option value="off">No adjustment</option>
+          <option value="custom">Custom delay</option>
+        </select>
+        <span class="noise-delay-custom" id="noise-delay-custom-control" hidden>
+          <input id="noise-delay-seconds" type="number" min="0" max="60" step="0.1" value="1" inputmode="decimal" aria-label="Custom Noise marker delay in seconds">
+          <span>seconds earlier</span>
+        </span>
+        <small>Only Noise markers are backdated · saved on this device</small>
+      </div>
       <button type="button" id="midi-map-button" aria-expanded="false" aria-controls="midi-map-panel" hidden>Map MIDI Controller</button>
       <button type="button" id="keyboard-controller-button" aria-expanded="false" aria-controls="keyboard-controller-panel" hidden>Keyboard Controller</button>
       <button type="button" id="daw-sync-button" aria-expanded="false" aria-controls="daw-sync-panel" hidden>DAW Timecode Sync</button>
+      <button type="button" id="session-backup-open" aria-expanded="false" aria-controls="session-backup-panel">Session Backup</button>
       <p class="tools-menu-note" id="midi-support-note" role="status" hidden></p>
     </nav>
+
+    <section class="utility-panel daw-sync-panel session-backup-panel" id="session-backup-panel" aria-labelledby="session-backup-title" hidden>
+      <div class="utility-panel-heading">
+        <div><p class="eyebrow">PORTABLE SESSION FILE</p><h2 id="session-backup-title">Full Session Backup</h2></div>
+        <button class="midi-close-button" id="session-backup-close" type="button" aria-label="Close session backup">×</button>
+      </div>
+      <p class="utility-intro">This separate JSON backup includes both marker histories, counters, session naming, frame-rate and timecode offsets. Marker exports remain in Share. Import adds a new saved session and keeps existing sessions.</p>
+      <div class="session-backup-actions">
+        <button class="button" id="session-backup-export" type="button">Export Active Session</button>
+        <button class="button" id="session-backup-import" type="button">Import Session</button>
+        <input class="visually-hidden" id="session-backup-file" type="file" accept=".json,application/json" aria-label="Choose a Take Tracker session backup">
+      </div>
+      <p class="midi-status" id="session-backup-status" role="status" aria-live="polite">Backups are independent of CSV, MIDI, RPP, and Sequoia marker exports.</p>
+    </section>
 
     <section class="daw-sync-panel" id="daw-sync-panel" aria-labelledby="daw-sync-title" hidden>
       <div class="utility-panel-heading">
@@ -267,9 +298,9 @@
               <span>SESSION NAME · SAVED SESSIONS</span>
               <input id="session-name" type="text" list="saved-sessions-list" maxlength="80" autocomplete="off" placeholder="Name or choose a session" aria-label="Session name or saved session" aria-describedby="session-name-help">
               <datalist id="saved-sessions-list"></datalist>
-              <small id="session-name-help">Type a name for exports, or choose a saved session · kept 7 days</small>
+              <small id="session-name-help">Enter a name or choose a saved session · kept 7 days</small>
             </label>
-            <button class="session-new-button" id="new-session-button" type="button" title="Save this session and start a separate one">New Session</button>
+            <button class="session-new-button" id="new-session-button" type="button" title="Save the current session on this device">Save Session</button>
           </div>
         </div>
         <button class="log-toggle" id="log-toggle" type="button" aria-controls="history-panel" aria-expanded="true">
@@ -314,7 +345,7 @@
           <div class="free-run-rate-control" id="free-run-rate-control" hidden>
             <small class="free-run-rate-hint" id="free-run-rate-hint">Match this FPS to your DAW project before Record.</small>
           </div>
-          <button class="reset-button" id="reset-button" type="button" title="Clear this session and start over">Reset Session</button>
+          <button class="reset-button" id="reset-button" type="button" title="Clear an unnamed session or preserve a named session and start blank">Reset Session</button>
         </div>
       </section>
       <span class="visually-hidden" id="stop-hold-help">Hold Stop for three seconds to stop recording. Releasing early cancels the countdown.</span>
@@ -405,15 +436,15 @@
       <header class="beta-panel-heading">
         <div>
           <p class="eyebrow">TECHNICAL OVERVIEW · HOLD D + B FOR 3 SECONDS</p>
-          <h2 id="beta-panel-title">Take Tracker · Beta 1.4</h2>
+          <h2 id="beta-panel-title">Take Tracker · Beta 1.10</h2>
           <p class="beta-panel-lead">Clocking, marker handling, controller and DAW sync, exports, diagnostics, and version history.</p>
         </div>
         <button class="midi-close-button" id="beta-panel-close" type="button" aria-label="Close technical overview" autofocus>×</button>
       </header>
 
       <div class="beta-version-strip">
-        <div><span>BUILD</span><strong>Beta 1.4</strong></div>
-        <div><span>VERSION DATE</span><strong>2026-12-10</strong></div>
+        <div><span>BUILD</span><strong>Beta 1.10</strong></div>
+        <div><span>VERSION DATE</span><strong>2026-12-11</strong></div>
         <div><span>STATE</span><strong>Feature baseline · validation ongoing</strong></div>
       </div>
 
@@ -451,7 +482,7 @@
 
         <section class="beta-doc-section">
           <h3>1. How The App Runs</h3>
-          <p>The tracker is a static browser app: <code>index.html</code> provides the controls, <code>style.css</code> handles layout and mobile scaling, and <code>app.js</code> manages time, markers, MIDI, sync, and exports. It does not need a server-side database. Multiple named sessions, both mode histories, numbering events, clock anchors, and intermission offsets are saved in local browser storage for one week after their latest change. Expiration is handled by timestamps in the saved data. Reloading or opening the Manual does not clear markers; closing the tracker saves the clock paused. Reset Session clears only the selected saved session after confirmation. While the tracker page is visible, it requests screen-sleep prevention where supported and shows the current status. The request may use more battery and does not guarantee background execution or prevent OS suspension. Controller profiles, frame-rate preference, theme, and welcome dismissal use local browser storage without an app-set expiry; the welcome-seen flag lasts only for the current tab session.</p>
+          <p>The tracker is a static browser app: <code>index.html</code> provides the controls, <code>style.css</code> handles layout and mobile scaling, and <code>app.js</code> coordinates the interface. Pure logic lives in small modules: <code>timecode.js</code> handles frame math, <code>marker-numbering.js</code> recalculates take and piece references, <code>marker-exports.js</code> builds marker files, <code>session-backup.js</code> validates full-session backups, <code>session-memory.js</code> merges and filters saved-session records, <code>controller-profiles.js</code> validates controller presets, and <code>runtime-diagnostics.js</code> formats reliability metrics. Node’s built-in test runner checks these modules with <code>npm test</code>; GitHub Actions runs the tests and syntax checks on pushes and pull requests that touch Take Manager. The project adds no package dependencies or build step. It does not need a server-side database. Multiple named sessions, both mode histories, numbering events, clock anchors, and intermission offsets are saved in local browser storage for one week after their latest change. Expiration is handled by timestamps in the saved data. Reloading or opening the Manual does not clear markers; closing the tracker saves the clock paused. Editing a saved name forks a separate session so the previous named session remains available. Reset clears an unnamed session; resetting a named session keeps that save and opens a blank session. The Noise marker delay is a device-local preference; it backdates only Noise marker timestamps and defaults to one second. While the tracker page is visible, it requests screen-sleep prevention where supported and shows the current status. The request may use more battery and does not guarantee background execution or prevent OS suspension. Controller profiles, frame-rate preference, theme, and welcome dismissal use local browser storage without an app-set expiry; the welcome-seen flag lasts only for the current tab session.</p>
           <p>Each marker records its type, mode-specific label, time, and—when DAW sync is active—frame position and frame-rate metadata. Recording Session and Live Concert keep separate histories so take numbering cannot affect piece numbering. Deleting a marker recalculates later labels from saved marker and numbering events; long-press skips remain numbering events without appearing in history or exports.</p>
         </section>
 
@@ -468,7 +499,7 @@
             <li><strong>Formats:</strong> unsynced CSV is <code>HH:MM:SS.mmm</code>, rounded to milliseconds. SMPTE is <code>HH:MM:SS:FF</code>, where <code>FF</code> is a frame count. A colon/semicolon and three decimal digits are different time representations.</li>
           </ul>
           <p>Free-run stores elapsed time and applies the session-start shift and any intermission start when calculating marker positions. Editing an anchor does not change the clock. CSV uses milliseconds; SMPTE-based exports use frame positions at the saved rate. REAPER MIDI converts positions to ticks at a fixed 120 BPM / 960 PPQ. Sequoia markers use a silent WAV timeline starting at zero.</p>
-          <p><strong>Diagnostics:</strong> Clock / Drift estimates browser-clock rate difference from continuous MTC after a 15-minute sample. Input Delay measures browser event-to-handler time; UI gap measures display refresh delay. Screen Wake Lock reports a screen-on request, not background execution. Free-run cannot stay aligned to an independent DAW clock over a long show. If the page is suspended, it estimates missing time from the system clock on return and logs the correction. The browser cannot read Dante/PTP hardware time; DAW-generated MTC is the available timeline reference.</p>
+          <p><strong>Diagnostics:</strong> Clock / Drift estimates browser-clock rate difference from continuous MTC after a 15-minute sample. Input Delay measures browser event-to-handler time; UI gap measures display refresh delay. Screen Wake Lock reports a screen-on request, not background execution. Reliability reports include the active Noise marker delay so a returned marker list can be interpreted. Free-run cannot stay aligned to an independent DAW clock over a long show. If the page is suspended, it estimates missing time from the system clock on return and logs the correction. The browser cannot read Dante/PTP hardware time; DAW-generated MTC is the available timeline reference.</p>
         </section>
 
         <section class="beta-doc-section">
@@ -476,11 +507,12 @@
           <h4>What Happens When You Add A Marker</h4>
           <ol>
             <li>A button, keyboard shortcut, or learned MIDI action calls the same marker action. The action first calculates its mode-specific label—for example, <code>Take 2b</code>, <code>Piece 3.II</code>, or <code>Noise</code>.</li>
-            <li>The tracker takes one clock snapshot. With valid DAW timecode, it stores the current interpolated frame, frame-rate ID, and displayed SMPTE label. In free-run mode, markers also retain their original session elapsed milliseconds. When a second-half offset exists, its frame-based timecode is calculated from that stable elapsed value.</li>
+            <li>The tracker takes one clock snapshot. With valid DAW timecode, it stores the current interpolated frame, frame-rate ID, and displayed SMPTE label. In free-run mode, markers also retain their original session elapsed milliseconds. When a second-half offset exists, its frame-based timecode is calculated from that stable elapsed value. Noise alone uses an adjustable event-time correction, defaulting to one second earlier.</li>
             <li>The marker record also gets a unique in-page ID, type, clock source, icon, and take/piece reference. It is added to the active mode’s in-memory history and rendered at the top of the list. The Second Half Start editor is not a marker record and never enters an export.</li>
             <li>Exports sort a copy of that history from earliest to latest. The visible list remains newest first so the last action is easy to inspect.</li>
           </ol>
           <p>Record and Stop change the running state; they do not add take/piece markers. In DAW mode, Play/Stop transport controls the running light and red recording highlight. The app treats DAW playback and recording alike and does not detect a DAW’s separate record-enable state.</p>
+          <p><strong>Noise timing correction:</strong> Noise markers use the input event time minus a device-local delay. The Tools menu defaults to one second earlier to account for a person’s reaction time; choose No adjustment or Custom delay (0–60 seconds) as needed. This changes only Noise markers, from buttons, shortcuts, or mapped controllers. The other marker types retain their original event timestamps.</p>
           <h4>Mode Numbering And Corrections</h4>
           <div class="beta-doc-table-wrap"><table class="beta-doc-table">
             <thead><tr><th>Mode</th><th>Action</th><th>Shortcut</th><th>Numbering effect</th></tr></thead>
@@ -528,10 +560,20 @@
         </section>
 
         <section class="beta-doc-section">
-          <h3>6. Beta 1.4 Progress And Known Gaps</h3>
+          <h3>6. Beta 1.10 Progress And Known Gaps</h3>
           <p><strong>Implemented:</strong> two tracker modes and histories; marker numbering, editing, and exports; keyboard/MIDI controls; one-way DAW timecode sync; local session storage; responsive themes; and clock, wake-lock, save, and runtime diagnostics with report export.</p>
-          <p><strong>Validation:</strong> JavaScript syntax and patch formatting checked for this update. Live drift calibration, imports across DAW versions, and end-to-end loopback behavior have not been verified in this update.</p>
-          <p><strong>Version tracking:</strong> Beta 1.4 is the current feature baseline, updated 2026-12-10. Change notes use dated commit-style titles. Keep the app version/date and summary current with each code update; controller preset JSON versions are separate.</p>
+          <p><strong>Validation:</strong> Focused Node regression tests cover frame math, session-memory retention, session-backup validation, marker exports, controller profiles, and reliability-report summaries. JavaScript syntax and patch formatting are checked. Live drift calibration, imports across DAW versions, and end-to-end loopback behavior are not covered by these automated checks.</p>
+          <p><strong>Version tracking:</strong> Beta 1.10 is the current feature baseline, updated 2026-12-11. Change notes use dated commit-style titles. Keep the app version/date and summary current with each code update; controller preset JSON versions are separate.</p>
+          <div class="beta-change-entry"><strong>Beta 1.10 · 2026-12-11 · test: add export and session-memory regression coverage</strong><span>Cover three-hour REAPER CSV, RPP, and MIDI positions, PPQ rounding at a 25 fps frame boundary, and saved-session merge and expiry rules. Add GitHub Actions checks for the dependency-free tests and JavaScript syntax.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1.9 · 2026-12-11 · refactor: split core services and add regression tests</strong><span>Separate marker-file generation and numbering, controller-profile validation, reliability summaries, timecode math, and session-backup validation from UI state. Add dependency-free Node tests for these stable behaviors and preserve the existing app-facing export flow.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1.8 · 2026-12-11 · fix: harden session recovery and DAW reconnect</strong><span>Align background elapsed-time saves with their recovery checkpoints, recover transport when MTC resumes after a dropout, record MTC position jumps for reports, preserve same-session edits across tabs, and restore transport status when switching saved sessions.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1.8 · 2026-12-11 · feat: add portable full-session backups</strong><span>Add a separate Tools option to export/import both mode histories and session timing state. Imports create a new saved session and never alter marker export files.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1.8 · 2026-12-11 · feat: edit stopped marker timecodes</strong><span>Tap a marker time after stopping to retime it. Validate against the active frame rate and session/intermission anchors, then recalculate chronological take numbering and marker exports.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1.8 · 2026-12-11 · fix: guard large Sequoia carrier exports</strong><span>Estimate large mobile WAV memory needs before generation and build silence in bounded blocks instead of one gigabyte-scale array.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1.7 · 2026-12-11 · style: use standard cursor for screen-sleep status</strong><span>Keep the explanatory tooltip while using the normal arrow cursor over the screen-sleep status indicator.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1.6 · 2026-12-11 · feat: explain screen-sleep status on demand</strong><span>Make the compact screen-sleep indicator interactive. Hover, keyboard focus, or tap reveals the current state and explains what screen-sleep prevention does and its background limits.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1.5 · 2026-12-10 · feat: add adjustable noise marker timing offset</strong><span>Noise markers default to one second earlier than the input event. Tools can disable the offset or set a custom delay up to 60 seconds; the preference stays in local browser storage and affects Noise markers only.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1.4 · 2026-12-10 · fix: preserve named sessions during edits and reset</strong><span>Fork a saved session when its name changes. Show Save Session for an unnamed or draft session and New Session for an open named save. Resetting a named session preserves it and opens a blank one.</span></div>
           <div class="beta-change-entry"><strong>Beta 1.4 · 2026-12-10 · feat: prevent screen sleep while visible</strong><span>Request screen-sleep prevention whenever the tracker is visible. Rename the compact toolbar status and report state; reacquire on return when supported.</span></div>
           <div class="beta-change-entry"><strong>Beta 1.4 · 2026-12-10 · fix: diagnose and retry screen-wake requests</strong><span>Record wake-lock request errors and release events in diagnostics and reliability reports. Retry a rejected request on trusted user input; identify Chrome and Edge on iOS correctly.</span></div>
           <div class="beta-change-entry"><strong>Beta 1.4 · 2026-12-10 · fix: scope gesture hint to Apple mobile</strong><span>Show Tap to Enable for startup NotAllowedError on iPhone/iPad only. Other platforms retain the unavailable state and error details.</span></div>
@@ -566,7 +608,7 @@
         </section>
       </div>
 
-      <footer class="beta-panel-footer"><span>Developer overview · Beta 1.4</span><button class="button beta-close-button" id="beta-panel-close-footer" type="button">Close</button></footer>
+      <footer class="beta-panel-footer"><span>Developer overview · Beta 1.10</span><button class="button beta-close-button" id="beta-panel-close-footer" type="button">Close</button></footer>
     </div>
   </dialog>
 

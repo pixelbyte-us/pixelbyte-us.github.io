@@ -583,6 +583,26 @@ h2 {
   color:#e8e8eb;
   font:inherit
 }
+.noise-delay-custom {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  color:inherit;
+  font-size:11px;
+  font-weight:600
+}
+.noise-delay-custom[hidden] { display:none }
+.noise-delay-custom input {
+  width:90px;
+  min-height:34px;
+  padding:0 8px;
+  border:1px solid #44454a;
+  border-radius:5px;
+  background:#17181a;
+  color:#e8e8eb;
+  font:inherit
+}
+.noise-delay-custom input:focus-visible { outline:2px solid #7aa4ca;outline-offset:2px }
 .tools-menu-setting small { color:#929aa5;font-size:10px;font-weight:500;line-height:1.4 }
 .tools-menu-note {
   margin:2px 4px 4px;
@@ -648,6 +668,8 @@ h2 {
 .utility-panel-heading h2 {
   font-size:18px
 }
+.session-backup-actions { display:flex;flex-wrap:wrap;gap:9px;margin:12px 0 4px }
+.session-backup-actions .button { min-height:42px;padding:0 14px }
 .utility-intro {
   max-width:850px;
   margin:0 0 15px;
@@ -896,6 +918,7 @@ h2 {
   }
 }
 .marker-row {
+  position:relative;
   min-height:58px;
   display:grid;
   grid-template-columns:minmax(0,1fr) minmax(64px,auto) auto 28px;
@@ -958,6 +981,69 @@ to {
   font-variant-numeric:tabular-nums;
   letter-spacing:.04em
 }
+.marker-time-edit {
+  justify-self:end;
+  min-width:0;
+  padding:4px 0;
+  border:0;
+  background:transparent;
+  color:inherit;
+  cursor:pointer;
+  font:inherit
+}
+.marker-time-edit:hover .marker-time,
+.marker-time-edit:focus-visible .marker-time { color:#83c2ff;text-decoration:underline;text-underline-offset:3px }
+.marker-time-edit:focus-visible { outline:2px solid #82bfff;outline-offset:3px;border-radius:3px }
+.marker-time-editor {
+  position:absolute;
+  z-index:3;
+  inset:5px 58px 5px 12px;
+  display:flex;
+  align-items:center;
+  gap:6px;
+  padding:5px 8px;
+  border:1px solid #42688c;
+  border-radius:7px;
+  background:#0d1723;
+  box-shadow:0 6px 20px #000a
+}
+.marker-time-editor input {
+  min-width:0;
+  flex:1;
+  height:34px;
+  padding:0 8px;
+  border:1px solid #39516b;
+  border-radius:5px;
+  background:#090e14;
+  color:#e8f2ff;
+  font:600 13px Consolas,monospace;
+  font-variant-numeric:tabular-nums
+}
+.marker-time-editor button {
+  flex:none;
+  width:30px;
+  height:30px;
+  border:1px solid #405a74;
+  border-radius:5px;
+  background:#17283a;
+  color:#d9eaff;
+  cursor:pointer;
+  font-weight:700
+}
+.marker-time-editor button[type="submit"] { border-color:#4a8063;background:#183426;color:#a9e5c0 }
+.marker-time-editor button:hover { filter:brightness(1.2) }
+.marker-time-edit-error {
+  position:absolute;
+  left:8px;
+  right:8px;
+  top:calc(100% + 3px);
+  padding:4px 6px;
+  border-radius:4px;
+  background:#3c1d23;
+  color:#ffb5bc;
+  font-size:10px
+}
+.marker-time-edit-error:empty { display:none }
 .marker-delete-button {
   width:28px;
   height:28px;
@@ -2613,6 +2699,7 @@ html.light-theme .empty-glyph { color:#7194b1 }
 html.light-theme .tools-menu { border-color:#c3d0dc;background:#f5f8fb;box-shadow:0 14px 34px #34536d20 }
 html.light-theme .tools-menu-setting { border-color:#d1c4b2;background:#f4eee5;color:#4d4236 }
 html.light-theme .tools-menu-setting select { border-color:#c6b8a5;background:#faf7f1;color:#443b33 }
+html.light-theme .noise-delay-custom input { border-color:#c6b8a5;background:#faf7f1;color:#443b33 }
 html.light-theme .tools-menu-setting small { color:#796e61 }
 html.light-theme .tools-menu-note { border-color:#aa8a64;background:#e9e2d8;color:#5d5245 }
 html.light-theme .keyboard-controller-status { color:#695d4f }
@@ -3384,6 +3471,7 @@ html:not(.light-theme) .session-name-field input { border-color:#44454a;backgrou
 html:not(.light-theme) .session-name-field small { color:#93939a }
 html:not(.light-theme) .tools-menu-setting { border-color:#36373b;background:#1d1e21;color:#c1c1c7 }
 html:not(.light-theme) .tools-menu-setting select { border-color:#44454a;background:#17181a;color:#e8e8eb }
+html:not(.light-theme) .noise-delay-custom input { border-color:#44454a;background:#17181a;color:#e8e8eb }
 html:not(.light-theme) .tools-menu-setting small { color:#93939a }
 html:not(.light-theme) .tools-menu-note { border-color:#60788e;background:#242528;color:#c0c0c5 }
 html:not(.light-theme) .keyboard-controller-status { color:#a2a2a8 }
@@ -3746,6 +3834,13 @@ html.light-theme .log-toggle:focus-visible {
   .marker-time { min-width:0;text-align:right;white-space:nowrap;font-size:8px;letter-spacing:-.04em }
   .marker-delete-button { width:24px;height:24px }
 }
+html.light-theme .marker-time-edit:hover .marker-time,
+html.light-theme .marker-time-edit:focus-visible .marker-time { color:#7d5b32 }
+html.light-theme .marker-time-editor { border-color:#b49a79;background:#f4eee5;box-shadow:0 6px 20px #51412e35 }
+html.light-theme .marker-time-editor input { border-color:#c6b8a5;background:#faf7f1;color:#443b33 }
+html.light-theme .marker-time-editor button { border-color:#bbaa91;background:#eee6d9;color:#554733 }
+html.light-theme .marker-time-editor button[type="submit"] { border-color:#8ca38e;background:#e1ecdf;color:#38573c }
+html.light-theme .marker-time-edit-error { background:#f2dedd;color:#8b3039 }
 html.light-theme .manual-shell .manual-top a,
 html.light-theme .manual-table th { color:#826847 }
 html.light-theme .manual-table th,
@@ -3874,6 +3969,11 @@ html.light-theme .timecode-rate-selector select {
 }
 
 /* Compact main-page confirmation that the browser accepted the screen-on request. */
+.screen-wake-control {
+  position:relative;
+  display:inline-flex;
+  flex:none
+}
 .screen-wake-indicator {
   display:inline-flex;
   align-items:center;
@@ -3886,11 +3986,33 @@ html.light-theme .timecode-rate-selector select {
   background:#171a1f;
   color:#9da8b6;
   font-size:8px;
+  font-family:inherit;
   font-weight:750;
   letter-spacing:.06em;
   white-space:nowrap;
-  cursor:help
+  cursor:default
 }
+.screen-wake-indicator:focus-visible { outline:2px solid #7aa4ca;outline-offset:2px }
+.screen-wake-tooltip {
+  position:absolute;
+  z-index:20;
+  top:calc(100% + 8px);
+  right:0;
+  width:min(290px,calc(100vw - 32px));
+  padding:10px 12px;
+  border:1px solid #3b4b5e;
+  border-radius:8px;
+  background:#171d25;
+  color:#dce5ef;
+  box-shadow:0 10px 28px #0008;
+  font-size:11px;
+  font-weight:500;
+  line-height:1.5;
+  letter-spacing:normal;
+  white-space:normal;
+  text-align:left
+}
+.screen-wake-tooltip[hidden] { display:none }
 .screen-wake-light {
   width:7px;
   height:7px;
@@ -3930,6 +4052,12 @@ html.light-theme .screen-wake-indicator {
   background:#f0ebe2;
   color:#716653;
   box-shadow:0 1px 3px #584a3420
+}
+html.light-theme .screen-wake-tooltip {
+  border-color:#cbbba6;
+  background:#f5efe6;
+  color:#51483d;
+  box-shadow:0 10px 28px #57452e30
 }
 html.light-theme .screen-wake-indicator[data-state="active"] {
   border-color:#9ab9a4;
@@ -4034,7 +4162,7 @@ html.light-theme .history-time-format { color:#837665 }
   font-size:11px
 }
 .session-memory-controls select { padding:6px 8px }
-.session-new-button { align-self:start;margin-top:16px;padding:0 10px;cursor:pointer;font-weight:700 }
+.session-new-button { align-self:start;margin-top:16px;min-width:96px;padding:0 10px;white-space:nowrap;cursor:pointer;font-weight:700 }
 .session-new-button:hover { border-color:#579bd2;box-shadow:0 3px 10px #278ceb25 }
 .session-memory-controls select:focus-visible,
 .session-new-button:focus-visible { outline:2px solid #7aa4ca;outline-offset:2px }
@@ -4294,4 +4422,6 @@ html.light-theme .beta-report-options {
 }
 html.light-theme .beta-report-options label { color:#443a30 }
 html.light-theme .beta-report-options input { accent-color:#9a6336 }
+html.light-theme .marker-time-edit:hover,
+html.light-theme .marker-time-edit:focus-visible { border:0!important;background:transparent!important;box-shadow:none!important;transform:none!important }
 

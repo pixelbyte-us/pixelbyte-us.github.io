@@ -1,0 +1,30 @@
+name: Take Manager checks
+
+on:
+  push:
+    paths:
+      - "TakeManager/**"
+      - ".github/workflows/take-manager-checks.yml"
+  pull_request:
+    paths:
+      - "TakeManager/**"
+      - ".github/workflows/take-manager-checks.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: TakeManager
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run regression tests
+        run: npm test
+      - name: Check JavaScript syntax
+        run: |
+          for file in app.js timecode.js marker-numbering.js marker-exports.js session-backup.js session-memory.js controller-profiles.js runtime-diagnostics.js; do
+            node --check "$file"
+          done
