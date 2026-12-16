@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#161719">
+  <title>Cable Hang Length Calculator</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <h1>Cable Hang Length Calculator</h1>
+      <fieldset class="segmented units">
+        <legend class="visually-hidden">Measurement Units</legend>
+        <label><input type="radio" name="units" value="metric" checked><span>Metric</span></label>
+        <label><input type="radio" name="units" value="us"><span>US</span></label>
+      </fieldset>
+    </div>
+  </header>
+
+  <main class="shell workspace">
+    <section class="panel inputs" aria-labelledby="measurements-title">
+      <h2 id="measurements-title">Hang Measurements</h2>
+      <p class="help section-help">Measure both heights from the same floor.</p>
+      <fieldset class="measurement" id="anchorHeight">
+        <legend>Hanging Point Height</legend>
+        <div class="distance-entry"></div>
+      </fieldset>
+      <fieldset class="measurement" id="capsuleHeight">
+        <legend>Desired Capsule Height</legend>
+        <div class="distance-entry"></div>
+      </fieldset>
+      <fieldset class="measurement" id="horizontal">
+        <legend>Horizontal Distance</legend>
+        <div class="distance-entry"></div>
+        <fieldset class="segmented direction">
+          <legend class="visually-hidden">Pull Direction</legend>
+          <label><input type="radio" name="direction" value="backward"><span>Backward</span></label>
+          <label><input type="radio" name="direction" value="forward" checked><span>Forward</span></label>
+        </fieldset>
+      </fieldset>
+
+      <div class="mic-settings">
+        <label class="field" for="microphone">Microphone Offset</label>
+        <select id="microphone" aria-describedby="mic-help">
+          <option value="none">No Offset</option>
+          <option value="custom">Custom Vertical Offset</option>
+        </select>
+        <fieldset class="measurement" id="micOffset" hidden>
+          <legend>Vertical Offset</legend>
+          <div class="distance-entry"></div>
+        </fieldset>
+        <p class="help" id="mic-help">Use a mic preset for a vertical hang, or enter the measured drop from cable end to capsule.</p>
+        <a id="mic-source" class="help source" target="_blank" rel="noopener noreferrer" hidden>Dimension Source ↗</a>
+      </div>
+    </section>
+
+    <div class="results">
+      <section class="panel" aria-labelledby="result-title">
+        <div class="result-main">
+          <div class="result-heading">
+            <h2 id="result-title">Cable Length</h2>
+            <img class="result-logo" src="db-labs-logo.png" alt="dB Labs" width="384" height="74">
+          </div>
+          <output id="length" aria-live="polite" aria-describedby="result-note">—</output>
+          <p class="help" id="result-note">Straight span from hanging point to cable end.</p>
+        </div>
+        <dl class="results-summary">
+          <div><dt>Vertical Drop</dt><dd id="drop">—</dd></div>
+          <div><dt>Added by Pull</dt><dd id="extra">—</dd></div>
+          <div><dt>Off Vertical</dt><dd id="angle">—</dd></div>
+        </dl>
+        <figure>
+          <canvas id="diagram" width="500" height="318" role="img" aria-label="Cable hang schematic"></canvas>
+          <figcaption class="help"><span>Side View</span><span>Not to Scale</span></figcaption>
+        </figure>
+        <div class="pull-control">
+          <label for="pull-slider">Move Mic Horizontally</label>
+          <input id="pull-slider" type="range" min="-1000" max="1000" value="0">
+          <div aria-hidden="true"><span>Backward</span><span>0</span><span>Forward</span></div>
+        </div>
+        <details id="calculation" hidden>
+          <summary>How It’s Calculated</summary>
+          <ol>
+            <li><strong>Find the cable end.</strong> The capsule height plus the mic offset places the cable end at <span id="end-height"></span>.</li>
+            <li><strong>Find the vertical drop.</strong> Subtract the cable end height from the hanging point height to get <span id="drop-step"></span>.</li>
+            <li><strong>Find the straight span.</strong> Use the vertical drop and horizontal distance as the two legs of the triangle. The diagonal is the cable length.</li>
+          </ol>
+          <p class="equation" id="equation"></p>
+        </details>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

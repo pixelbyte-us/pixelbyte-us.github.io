@@ -1,13 +1,17 @@
+const arrayTechniques = {
+  Stereo: ['A/B Pair', 'XY', 'ORTF', 'DIN', 'NOS', 'Blumlein', 'Mid-Side'],
+  'Orchestral Arrays': ['Decca Tree', 'OCT', 'OCT2', 'STAGG Array'],
+  'Surround & Immersive': [
+    'Double Mid-Side', 'ORTF Surround', 'ORTF-3D', 'OCT-3D', 'PCMA 3D',
+    'Ambisonics', 'Hamasaki Square', 'Hamasaki Cube', '2L Cube', 'Fukada Tree',
+  ],
+  'Flanks & Fills': ['Flanks', 'Flank L', 'Flank R', 'Orchestra Fills', 'Other Main Array'],
+};
+
 export const catalogs = {
   main: {
     label: 'Main System',
-    groups: {
-      'Orchestral Arrays': [
-        'Decca Tree', 'Flanks', 'Flank L', 'Flank R', 'Orchestra Fills', 'A/B Pair',
-        'OCT', 'OCT2', 'STAGG Array', 'ORTF', 'DIN', 'NOS', 'XY', 'Blumlein',
-        'Mid-Side', 'Double Mid-Side', 'PCMA 3D', 'Ambisonics', 'Other Main Array',
-      ],
-    },
+    groups: arrayTechniques,
   },
   choir: {
     label: 'Choir',
@@ -47,9 +51,14 @@ export const catalogs = {
   },
 };
 
+export const secondaryCatalog = {
+  label: 'Secondary Array',
+  groups: { ...arrayTechniques, ...catalogs.choir.groups },
+};
+
 export const arrayCatalog = {
   label: 'Array',
-  groups: { ...catalogs.main.groups, ...catalogs.spot.groups, ...catalogs.choir.groups },
+  groups: { ...secondaryCatalog.groups, ...catalogs.spot.groups },
 };
 
 export function arrayTypeGroup(type) {
@@ -83,10 +92,5 @@ export const methods = {
       ['horizontalAngle', 'Angle from Horizontal'], ['verticalAngle', 'Angle from Vertical'],
     ],
     help: 'Measure both mic heights from the same level. Enter either angle from the mic-to-mic line, or both if available.',
-  },
-  source: {
-    label: 'Source Alignment',
-    fields: [['referencePath', 'Source to Main System'], ['pointPath', 'Source to Point Mic']],
-    help: 'Measure from the same sound source to both mics to find which channel arrives first.',
   },
 };

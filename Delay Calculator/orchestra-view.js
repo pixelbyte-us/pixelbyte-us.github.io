@@ -26,7 +26,10 @@ const dedicatedSeats = new Map([
 
 const familySeats = {
   'Choir Microphones': 'choir',
+  Stereo: 'mains',
   'Orchestral Arrays': 'mains',
+  'Surround & Immersive': 'mains',
+  'Flanks & Fills': 'mains',
   Woodwinds: 'winds',
   Brass: 'brass',
   Percussion: 'percussion',
@@ -34,7 +37,7 @@ const familySeats = {
 };
 
 export function orchestraSection(point) {
-  if (!point?.type) return null;
+  if (!point?.type) return point?.category === 'main' ? 'mains' : null;
   return dedicatedSeats.get(point.type) ?? familySeats[arrayTypeGroup(point.type)] ??
     (point.category === 'main' ? 'mains' : point.category === 'choir' ? 'choir' : 'solo');
 }

@@ -1,7 +1,3 @@
-const legend = {
-  source: [['path', 'Path to Point'], ['guide', 'Path to Reference']],
-};
-
 function endpoint(x, y, label, anchor = 'middle', offset = 24) {
   return `<circle class="plot-point" cx="${x}" cy="${y}" r="5"/>
     <text x="${x}" y="${y + offset}" text-anchor="${anchor}">${label}</text>`;
@@ -70,14 +66,16 @@ function standTriangle({ referenceHeight, pointHeight, horizontal, rise, path },
   // The right-triangle inset keeps the zero-height-difference case readable.
   const triangle = sameHeight
     ? `<path class="plot-triangle" d="M 199 174 L 269 215 H 199 Z"/>
-       <path class="plot-secondary" d="M 199 174 V 215 H 269"/>
+       <path class="plot-secondary plot-rise" d="M 199 174 V 215"/>
+       <path class="plot-secondary" d="M 199 215 H 269"/>
        <path class="plot-path stand-inset-path" d="M 199 174 L 269 215"/>
        <path class="plot-right-angle" d="M 199 206 h 9 v 9"/>
-       <text class="dimension-reading" x="284" y="215">Δ ${difference}</text>`
+       <text class="dimension-reading rise-reading" x="284" y="215">Δ ${difference}</text>`
     : `<path class="plot-triangle" d="M ${mainX} ${mainY} L ${pointX} ${pointY} L ${corner} ${lower} Z"/>
-       <path class="plot-secondary" d="M ${corner} ${upper} V ${lower} H ${mainHigher ? pointX : mainX}"/>
+       <path class="plot-secondary plot-rise" d="M ${corner} ${upper} V ${lower}"/>
+       <path class="plot-secondary" d="M ${corner} ${lower} H ${mainHigher ? pointX : mainX}"/>
        <path class="plot-right-angle" d="M ${corner} ${lower - 12} h ${inward * 12} v 12"/>
-       <text class="dimension-reading" x="${corner + inward * 23}" y="${lower - 11}" text-anchor="${mainHigher ? 'start' : 'end'}">Δ ${difference}</text>`;
+       <text class="dimension-reading rise-reading" x="${corner + inward * 23}" y="${lower - 11}" text-anchor="${mainHigher ? 'start' : 'end'}">Δ ${difference}</text>`;
   return `<path class="stand-floor" d="M 35 ${floor} H 485"/>
     ${triangle}
     ${micStand(mainX, mainY, floor, 'Main System')}
@@ -92,39 +90,14 @@ function standTriangle({ referenceHeight, pointHeight, horizontal, rise, path },
     <text class="dimension-reading" x="260" y="294" text-anchor="middle">Base to Base · ${distance(horizontal)}</text>`;
 }
 
-function sourcePaths({ referencePath, pointPath }, distance) {
-  const scale = Math.max(referencePath, pointPath) || 1;
-  const start = 76;
-  return [[referencePath, 89, 'Reference', 'plot-secondary'], [pointPath, 165, 'Point', 'plot-path']]
-    .map(([path, y, label, className]) => {
-      const end = start + 320 * path / scale;
-      return `<text x="${start}" y="${y - 14}">Source</text>
-        <path class="${className}" d="M ${start} ${y} H ${end}"/>
-        ${endpoint(end, y, label, 'start')}
-        <text class="plot-distance" x="${Math.max(end + 12, 145)}" y="${y - 12}">${distance(path)}</text>`;
-    }).join('');
-}
-
-export function renderDiagram(svg, key, method, solution, distance) {
+export function renderDiagram(svg, method, solution, distance) {
   svg.setAttribute('viewBox', method === 'heights' ? '0 0 520 312' : '0 0 520 258');
-  key.replaceChildren(...(legend[method] ?? []).map(([className, text]) => {
-    const item = document.createElement('span');
-    const swatch = document.createElement('i');
-    swatch.className = className;
-    item.append(swatch, text);
-    return item;
-  }));
   if (!solution) {
     svg.innerHTML = `<text x="260" y="132" text-anchor="middle">${method ? 'Enter measurements to plot the path' : 'Select a measured point to plot its path'}</text>`;
     svg.setAttribute('aria-label', 'No measurement to plot');
     return;
   }
   const { path } = solution;
-  if (method === 'source') {
-    svg.innerHTML = sourcePaths(solution, distance);
-    svg.setAttribute('aria-label', `Two paths from one source. Reference ${distance(solution.referencePath)}. Point ${distance(solution.pointPath)}.`);
-    return;
-  }
   if (method === 'direct') {
     svg.innerHTML = path === 0 ? endpoint(260, 129, 'Main System and Point') :
       `<path class="plot-path" d="M 80 129 H 440"/>

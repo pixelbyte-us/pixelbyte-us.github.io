@@ -4,30 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#141517">
-  <title>Take Tracker — Beta 1.10</title>
-  <script>
-    (() => {
-      let legacyCookie = "";
-      try { legacyCookie = document.cookie.split("; ").find(item => item.startsWith("takeTrackerTheme=")) || ""; } catch { /* Theme storage may be restricted. */ }
-      let savedTheme = legacyCookie ? legacyCookie.slice("takeTrackerTheme=".length) : null;
-      try {
-        if (!savedTheme) savedTheme = localStorage.getItem("takeTrackerTheme");
-        if (savedTheme === "light" || savedTheme === "dark") localStorage.setItem("takeTrackerTheme", savedTheme);
-        if (legacyCookie) document.cookie = "takeTrackerTheme=; Max-Age=0; Path=/; SameSite=Lax";
-      } catch { /* Keep the legacy cookie value for this page load if storage is blocked. */ }
-      if (savedTheme === "light") document.documentElement.classList.add("light-theme");
-    })();
-  </script>
-  <link rel="stylesheet" href="./style.css?v=84" type="text/css">
-  <script type="module" src="app.js?v=51"></script>
+  <title>Take Tracker — Beta 1.13</title>
+  <script src="./theme.js?v=1"></script>
+  <link rel="stylesheet" href="./style.css?v=93" type="text/css">
+  <script type="module" src="app.js?v=55"></script>
 </head>
 <body class="live-concert-mode">
   <main class="app-shell">
     <header class="topbar">
-      <a class="wordmark" href="#" aria-label="Take Tracker home"><span class="wordmark-mark">T</span> TAKE TRACKER</a>
+      <a class="wordmark" href="#" aria-label="Take Tracker home"><span class="wordmark-mark">T</span> Take Tracker</a>
       <div class="topbar-actions">
         <button class="mode-toggle-button" id="mode-toggle-button" type="button" aria-label="Switch to Recording Session mode">Live Concert</button>
-        <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to light mode"><span class="theme-toggle-icon" aria-hidden="true">☼</span><span class="theme-toggle-label">Light Mode</span></button>
+        <select class="theme-toggle" id="theme-select" aria-label="Color theme">
+          <option value="dark">Dark</option>
+          <option value="light">Light</option>
+          <option value="amber">Amber</option>
+        </select>
         <button class="share-button" id="share-toggle-button" type="button" aria-expanded="false" aria-controls="share-panel">Share</button>
         <button class="topbar-tool-button" id="tools-menu-button" type="button" aria-expanded="false" aria-controls="tools-menu">Tools</button>
         <a class="manual-button" href="./manual.html" target="_blank" rel="noopener">Manual</a>
@@ -293,21 +285,19 @@
         <div>
           <p class="eyebrow" id="session-mode-label">LIVE CONCERT</p>
           <h1 id="session-title">Live Concert Tracker</h1>
-          <div class="session-memory-controls">
-            <label class="session-name-field" for="session-name">
-              <span>SESSION NAME · SAVED SESSIONS</span>
-              <input id="session-name" type="text" list="saved-sessions-list" maxlength="80" autocomplete="off" placeholder="Name or choose a session" aria-label="Session name or saved session" aria-describedby="session-name-help">
-              <datalist id="saved-sessions-list"></datalist>
-              <small id="session-name-help">Enter a name or choose a saved session · kept 7 days</small>
-            </label>
-            <button class="session-new-button" id="new-session-button" type="button" title="Save the current session on this device">Save Session</button>
-          </div>
         </div>
         <button class="log-toggle" id="log-toggle" type="button" aria-controls="history-panel" aria-expanded="true">
           <span class="log-toggle-icon" aria-hidden="true">▤</span>
           <span id="log-toggle-label">Hide session log</span>
           <span class="log-toggle-arrow" aria-hidden="true">↗</span>
         </button>
+        <div class="session-memory-controls session-name-field">
+          <label for="session-name">SESSION NAME · SAVED SESSIONS</label>
+          <input id="session-name" type="text" list="saved-sessions-list" maxlength="80" autocomplete="off" placeholder="Session name" aria-label="Session name or saved session" aria-describedby="session-name-help">
+          <datalist id="saved-sessions-list"></datalist>
+          <button class="session-new-button" id="new-session-button" type="button" title="Save the current session on this device">Save Session</button>
+          <small id="session-name-help">Type a name or choose a saved session · kept 7 days</small>
+        </div>
       </div>
 
       <section class="tracker-overview" aria-label="Current take and session timecode">
@@ -352,14 +342,14 @@
 
       <aside class="history-panel" id="history-panel" aria-labelledby="history-title">
         <div class="history-heading">
-          <div><p class="eyebrow">SESSION LOG</p><h2 id="history-title">Marker History</h2><p class="history-time-format">TIME · HH:MM:SS:FF <span>FF = FRAMES</span></p></div>
+          <div class="history-title-group">
+            <span class="wordmark-mark amber-log-mark" aria-hidden="true">T</span>
+            <p class="eyebrow">SESSION LOG</p>
+            <h2 id="history-title">Marker History</h2>
+            <p class="history-time-format">TIME · HH:MM:SS:FF <span>FF = FRAMES</span></p>
+          </div>
           <button class="db-labs-lockup" id="developer-logo-trigger" type="button" aria-label="Hold the dB Labs logo for three seconds to open the developer overview" title="Hold for 3 seconds to open the developer overview">
-            <svg class="db-labs-logo" viewBox="0 0 74 48" aria-hidden="true" focusable="false">
-              <defs><linearGradient id="labs-wave-gradient" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ff4f87"/><stop offset="1" stop-color="#ffc45c"/></linearGradient></defs>
-              <path d="M4 25h5l3-8 5 17 5-25 5 31 5-27 5 20 4-9h5" fill="none" stroke="url(#labs-wave-gradient)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
-              <text x="52" y="34" fill="url(#labs-wave-gradient)" font-family="Georgia,serif" font-size="19" font-weight="700" letter-spacing="-2">dB</text>
-            </svg>
-            <span class="db-labs-name">Labs</span>
+            <img class="db-labs-logo" src="db-labs-mark.png" alt="" width="384" height="74">
           </button>
         </div>
         <div class="second-half-start-editor session-start-time-editor" id="session-start-time-editor" hidden>
@@ -406,13 +396,8 @@
 
   <dialog class="welcome-dialog" id="welcome-dialog" aria-labelledby="welcome-title">
     <div class="welcome-card">
-      <div class="welcome-brand" aria-label="dB Labs">
-        <svg class="db-labs-logo" viewBox="0 0 74 48" aria-hidden="true" focusable="false">
-          <defs><linearGradient id="welcome-wave-gradient" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ff4f87"/><stop offset="1" stop-color="#ffc45c"/></linearGradient></defs>
-          <path d="M4 25h5l3-8 5 17 5-25 5 31 5-27 5 20 4-9h5" fill="none" stroke="url(#welcome-wave-gradient)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
-          <text x="52" y="34" fill="url(#welcome-wave-gradient)" font-family="Georgia,serif" font-size="19" font-weight="700" letter-spacing="-2">dB</text>
-        </svg>
-        <span class="db-labs-name">Labs</span>
+      <div class="welcome-brand" role="img" aria-label="dB Labs">
+        <img class="db-labs-logo" src="db-labs-mark.png" alt="" width="384" height="74">
       </div>
       <h2 id="welcome-title">Welcome To Take Tracker</h2>
       <p class="welcome-lead">Keep a clear, time-stamped record of takes, musical events, and noise while you work.</p>
@@ -436,14 +421,14 @@
       <header class="beta-panel-heading">
         <div>
           <p class="eyebrow">TECHNICAL OVERVIEW · HOLD D + B FOR 3 SECONDS</p>
-          <h2 id="beta-panel-title">Take Tracker · Beta 1.10</h2>
+          <h2 id="beta-panel-title">Take Tracker · Beta 1.13</h2>
           <p class="beta-panel-lead">Clocking, marker handling, controller and DAW sync, exports, diagnostics, and version history.</p>
         </div>
         <button class="midi-close-button" id="beta-panel-close" type="button" aria-label="Close technical overview" autofocus>×</button>
       </header>
 
       <div class="beta-version-strip">
-        <div><span>BUILD</span><strong>Beta 1.10</strong></div>
+        <div><span>BUILD</span><strong>Beta 1.13</strong></div>
         <div><span>VERSION DATE</span><strong>2026-12-11</strong></div>
         <div><span>STATE</span><strong>Feature baseline · validation ongoing</strong></div>
       </div>
@@ -463,7 +448,7 @@
             <div class="beta-status-card"><span class="beta-status-light" id="diag-transport-light" data-state="unknown" aria-hidden="true"></span><div><strong>Transport</strong><span id="diag-transport-label">Waiting for DAW</span></div><details class="diag-help"><summary aria-label="Explain Transport status">i</summary><p>MMC gives explicit Play/Stop. Without MMC, playback is inferred from changing MTC, which can misread scrubbing or jumps.</p></details></div>
             <div class="beta-status-card"><span class="beta-status-light" id="diag-sysex-light" data-state="unknown" aria-hidden="true"></span><div><strong>MMC / SysEx</strong><span id="diag-sysex-label">Not checked</span></div><details class="diag-help"><summary aria-label="Explain MMC and SysEx status">i</summary><p>Green means MMC transport messages arrived. If unavailable, MTC position can still work, but Play/Stop is inferred.</p></details></div>
             <div class="beta-status-card"><span class="beta-status-light" id="diag-clock-light" data-state="unknown" aria-hidden="true"></span><div><strong>Clock / Drift</strong><span id="diag-clock-label">Free-run status</span></div><details class="diag-help"><summary aria-label="Explain Clock and Drift status">i</summary><p>With MTC running, compares DAW frame progress to the browser’s monotonic clock after a 15-minute sample. It estimates rate difference, not marker input offset or free-run-to-DAW drift.</p></details></div>
-            <div class="beta-status-card"><span class="beta-status-light" id="diag-wake-light" data-state="unknown" aria-hidden="true"></span><div><strong>Screen Sleep</strong><span id="diag-wake-label">Checking status</span></div><details class="diag-help"><summary aria-label="Explain screen-sleep status">i</summary><p>Sleep Prevented means the browser granted a screen-on request while this page is visible. If startup requires a user gesture, the status reads Tap to Enable; a tap or key press retries. Further request errors appear here and in the reliability report. The request may use more battery; browsers release it when the page is hidden.</p></details></div>
+            <div class="beta-status-card"><span class="beta-status-light" id="diag-wake-light" data-state="unknown" aria-hidden="true"></span><div><strong>Screen Sleep</strong><span id="diag-wake-label">Checking status</span></div><details class="diag-help"><summary aria-label="Explain screen-sleep status">i</summary><p>Sleep Prevented means the browser granted a screen-on request while this page is visible. If startup requires a user gesture, iPhone/iPad shows Tap to Enable and macOS Safari shows Click to Enable; interact with the status to retry. Further request errors appear here and in the reliability report. The request may use more battery; browsers release it when the page is hidden.</p></details></div>
             <div class="beta-status-card"><span class="beta-status-light" id="diag-input-light" data-state="unknown" aria-hidden="true"></span><div><strong>Input Delay</strong><span id="diag-input-label">No inputs measured</span></div><details class="diag-help"><summary aria-label="Explain Input Delay status">i</summary><p>Shows recent browser event-to-handler delay by input type. It excludes controller hardware delay and human reaction time.</p></details></div>
             <div class="beta-status-card beta-status-card-save"><span class="beta-status-light" id="diag-storage-light" data-state="unknown" aria-hidden="true"></span><div><strong>Session Save</strong><span id="diag-storage-label">Waiting for saves</span></div><details class="diag-help"><summary aria-label="Explain Session Save status">i</summary><p>Rolling last-100 save average, 95th percentile, and maximum. Slow saves and failures remain counted for this page load; 50 ms or more is flagged.</p></details></div>
             <div class="beta-status-card"><span class="beta-status-light" id="diag-export-light" data-state="ready" aria-hidden="true"></span><div><strong>Export Readiness</strong><span id="diag-export-label">CSV and seconds formats ready</span></div><details class="diag-help"><summary aria-label="Explain Export Readiness status">i</summary><p>Confirms the app has export paths available. It cannot verify that a target DAW will accept an export without an import check.</p></details></div>
@@ -560,10 +545,13 @@
         </section>
 
         <section class="beta-doc-section">
-          <h3>6. Beta 1.10 Progress And Known Gaps</h3>
+          <h3>6. Beta 1.13 Progress And Known Gaps</h3>
           <p><strong>Implemented:</strong> two tracker modes and histories; marker numbering, editing, and exports; keyboard/MIDI controls; one-way DAW timecode sync; local session storage; responsive themes; and clock, wake-lock, save, and runtime diagnostics with report export.</p>
           <p><strong>Validation:</strong> Focused Node regression tests cover frame math, session-memory retention, session-backup validation, marker exports, controller profiles, and reliability-report summaries. JavaScript syntax and patch formatting are checked. Live drift calibration, imports across DAW versions, and end-to-end loopback behavior are not covered by these automated checks.</p>
-          <p><strong>Version tracking:</strong> Beta 1.10 is the current feature baseline, updated 2026-12-11. Change notes use dated commit-style titles. Keep the app version/date and summary current with each code update; controller preset JSON versions are separate.</p>
+          <p><strong>Version tracking:</strong> Beta 1.13 is the current feature baseline, updated 2026-12-11. Controller preset JSON versions are tracked separately.</p>
+          <div class="beta-change-entry"><strong>Beta 1.13 · 2026-12-11 · perf: save session records individually</strong><span>Autosave writes the active session to its own browser storage key. Existing sessions migrate on load, with the old collection retained if migration cannot finish.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1.12 · 2026-12-11 · fix: improve phone menus and session save feedback</strong><span>Align session controls and keep phone menus inside the page. Report failed storage writes, retry screen wake from the completed touch, and wait for a usable DAW position before placing markers.</span></div>
+          <div class="beta-change-entry"><strong>Beta 1.11 · 2026-12-11 · fix: make screen-wake retry clear in macOS Safari</strong><span>When Safari on macOS rejects the initial screen-wake request with NotAllowedError, show a Click to Enable cue and retry directly from the status indicator.</span></div>
           <div class="beta-change-entry"><strong>Beta 1.10 · 2026-12-11 · test: add export and session-memory regression coverage</strong><span>Cover three-hour REAPER CSV, RPP, and MIDI positions, PPQ rounding at a 25 fps frame boundary, and saved-session merge and expiry rules. Add GitHub Actions checks for the dependency-free tests and JavaScript syntax.</span></div>
           <div class="beta-change-entry"><strong>Beta 1.9 · 2026-12-11 · refactor: split core services and add regression tests</strong><span>Separate marker-file generation and numbering, controller-profile validation, reliability summaries, timecode math, and session-backup validation from UI state. Add dependency-free Node tests for these stable behaviors and preserve the existing app-facing export flow.</span></div>
           <div class="beta-change-entry"><strong>Beta 1.8 · 2026-12-11 · fix: harden session recovery and DAW reconnect</strong><span>Align background elapsed-time saves with their recovery checkpoints, recover transport when MTC resumes after a dropout, record MTC position jumps for reports, preserve same-session edits across tabs, and restore transport status when switching saved sessions.</span></div>
@@ -608,7 +596,7 @@
         </section>
       </div>
 
-      <footer class="beta-panel-footer"><span>Developer overview · Beta 1.10</span><button class="button beta-close-button" id="beta-panel-close-footer" type="button">Close</button></footer>
+      <footer class="beta-panel-footer"><span>Developer overview · Beta 1.13</span><button class="button beta-close-button" id="beta-panel-close-footer" type="button">Close</button></footer>
     </div>
   </dialog>
 

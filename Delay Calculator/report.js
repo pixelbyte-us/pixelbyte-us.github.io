@@ -30,7 +30,7 @@ function wrapText(context, text, width) {
   return lines;
 }
 
-function renderPages(report, date) {
+function renderPages(report) {
   const pages = [];
   const context = document.createElement('canvas').getContext('2d');
   let page, y, fontSize, fontWeight;
@@ -64,7 +64,7 @@ function renderPages(report, date) {
     text('ACOUSTIC DELAY REPORT', MARGIN, 47, '#355b73');
     font(10);
     context.textAlign = 'right';
-    text(date, PAGE_WIDTH - MARGIN, 47, '#4b5d6a');
+    if (report.recordedDay) text(`Recorded ${report.recordedDay}`, PAGE_WIDTH - MARGIN, 47, '#4b5d6a');
     context.textAlign = 'left';
     if (!first) {
       font(15, 700);
@@ -76,7 +76,8 @@ function renderPages(report, date) {
     y = 82;
     paragraph(report.name, MARGIN, CONTENT_WIDTH, 30);
     font(10);
-    if (report.venue.trim()) paragraph(report.venue, MARGIN, CONTENT_WIDTH, 14, '#4b5d6a');
+    const location = [report.venue.trim(), report.location].filter(Boolean).join(' · ');
+    if (location) paragraph(location, MARGIN, CONTENT_WIDTH, 14, '#4b5d6a');
     y += 6;
     const referenceLines = wrapText(context, report.reference, 257);
     const referenceHeight = Math.max(55, 30 + 12 * referenceLines.length);
@@ -120,7 +121,6 @@ function renderPages(report, date) {
     font(10);
     const details = [
       ...wrapText(context, [`${point.type} / ${point.method}`, ...point.inputs].join('  ·  '), columnWidth),
-      ...wrapText(context, point.interpretation, columnWidth),
       ...wrapText(context, point.notes ? `Note: ${point.notes}` : '', columnWidth),
     ];
     const height = 13 + nameLines.length * 14 + details.length * 11;
@@ -144,7 +144,6 @@ function renderPages(report, date) {
     page = operations;
     fill('#dbe3e8', MARGIN, 724, CONTENT_WIDTH, 1);
     font(8);
-    text('Geometric measurements give travel time. Signed delays compare paths from one source.', MARGIN, 740, '#4b5d6a');
     text('Recording Delay Calculator', MARGIN, 757, '#4b5d6a');
     context.textAlign = 'right';
     text(`Page ${index + 1} of ${pages.length}`, PAGE_WIDTH - MARGIN, 757, '#4b5d6a');
@@ -257,8 +256,7 @@ function pdfParts(pages) {
 }
 
 export function makeReport(report) {
-  const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date());
   const safeName = report.name.replace(/[<>:"/\\|?*\u0000-\u001f]/gu, '-').trim() || 'Session';
-  const pages = renderPages(report, date);
+  const pages = renderPages(report);
   return new File(pdfParts(pages), `${safeName} - Delay Report.pdf`, { type: 'application/pdf' });
 }

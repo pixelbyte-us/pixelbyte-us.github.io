@@ -42,35 +42,36 @@
 
         <div id="advanced-workspace" hidden>
           <section class="panel" aria-labelledby="session-title">
-            <header class="panel-header action-header session-bar">
-              <h2 id="session-title">
-                <button type="button" id="session-toggle" aria-expanded="false" aria-controls="session-settings">
-                  <span id="session-summary">Untitled Session</span>
-                </button>
-              </h2>
-              <details id="share-menu" class="share-menu">
-                <summary class="button primary">Share</summary>
-                <div class="share-options">
-                  <button type="button" id="download-pdf">Download PDF</button>
-                  <button type="button" id="share-pdf" hidden>Share PDF…</button>
-                  <button type="button" id="export-session">Download Session Backup</button>
-                  <p class="help" id="pdf-pending" hidden>PDF available when temperature is saved.</p>
-                </div>
-              </details>
+            <header class="panel-header session-bar">
+              <h2 id="session-title" class="visually-hidden">Session</h2>
+              <div class="session-actions">
+                <label class="visually-hidden" for="session-name">Session Name or Saved Session</label>
+                <input id="session-name" list="saved-session-names" autocomplete="off" maxlength="100" placeholder="Untitled Session" enterkeyhint="done">
+                <datalist id="saved-session-names"></datalist>
+                <button type="button" id="new-session">New Session</button>
+              </div>
+              <div class="action-header">
+                <button type="button" id="session-toggle" aria-expanded="false" aria-controls="session-settings">Session Details</button>
+                <details id="share-menu" class="share-menu">
+                  <summary class="button primary">Share</summary>
+                  <div class="share-options">
+                    <button type="button" id="download-pdf">Download PDF</button>
+                    <button type="button" id="share-pdf" hidden>Share PDF…</button>
+                    <button type="button" id="export-session">Download Session Backup</button>
+                    <p class="help" id="export-pending" hidden>Getting the recording location and temperature…</p>
+                  </div>
+                </details>
+              </div>
             </header>
             <p id="save-status" class="help session-status" role="status"></p>
             <div class="panel-body" id="session-settings" hidden>
-              <div class="session-actions">
-                <label class="field" for="session-select">Saved Sessions<select id="session-select"></select></label>
-                <button type="button" id="new-session">New Session</button>
-              </div>
-              <div class="session-fields">
-                <label class="field" for="session-name">Session Name<input id="session-name" maxlength="100" placeholder="Untitled Session"></label>
-                <label class="field" for="venue">Venue<input id="venue" maxlength="100" placeholder="Concert hall or studio"></label>
-              </div>
+              <label class="field" for="session-select">Saved Sessions<select id="session-select"></select></label>
+              <label class="field" for="venue">Venue / Location<input id="venue" maxlength="100" placeholder="Concert hall, studio or city"></label>
               <label class="field" for="session-notes">Session Notes<textarea id="session-notes" rows="2" maxlength="1000" placeholder="Optional"></textarea></label>
-              <button type="button" id="save-session">Save Session</button>
-              <button type="button" id="import-session">Restore Session Backup</button>
+              <div class="session-management">
+                <button type="button" id="import-session">Restore Session Backup</button>
+                <button type="button" id="reset-session">Reset Session</button>
+              </div>
               <input type="file" id="session-backup-file" accept=".json,application/json" hidden>
             </div>
           </section>
@@ -81,23 +82,25 @@
               <a class="stage-link" href="#orchestra-panel">Orchestra View</a>
             </header>
             <div class="panel-body">
-              <label class="field" for="reference">Reference Main System<select id="reference"></select></label>
+              <label class="field" for="reference" id="reference-field" hidden>Saved Main Systems<select id="reference"></select></label>
+              <label class="field" for="main-technique">Main System Technique<select id="main-technique"></select></label>
+              <div class="measure-fields" id="main-height"></div>
               <div id="point-list" class="point-list" aria-label="Session microphone points"></div>
               <p class="help" id="measurement-count"></p>
               <div class="point-actions" aria-label="Add microphone point">
-                <button type="button" data-add="main"><span aria-hidden="true">+</span> Add Main System</button>
-                <button type="button" data-add="array"><span aria-hidden="true">+</span> Add Array</button>
+                <button type="button" data-add="secondary"><span aria-hidden="true">+</span> Add Secondary Array</button>
+                <button type="button" data-add="spot"><span aria-hidden="true">+</span> Add Spot</button>
               </div>
             </div>
           </section>
 
           <section class="panel" id="point-editor" aria-labelledby="editor-title">
-            <header class="panel-header">
-              <h2 id="editor-title">Point Details</h2><p id="point-category"></p>
+            <header class="panel-header action-header point-details-header">
+              <div><h2 id="editor-title">Point Details</h2><p id="point-category"></p></div>
+              <img class="point-details-logo" src="db-labs-logo.png" alt="dB Labs" width="82" height="16">
             </header>
             <div class="panel-body">
-              <label class="field" for="point-type">Microphone or Array<select id="point-type"></select></label>
-              <div class="measure-fields" id="main-height" hidden></div>
+              <label class="field" for="point-type" id="point-type-field"><span id="point-type-label">Array Technique</span><select id="point-type"></select></label>
               <div id="point-measurement">
                 <label class="field" for="point-method">Measurement Method<select id="point-method"></select></label>
                 <div id="point-fields" class="measure-fields"></div>
@@ -109,7 +112,6 @@
                   <label class="field" for="point-name">Point Label<input id="point-name" maxlength="100"></label>
                   <label class="field" for="point-notes">Point Notes<textarea id="point-notes" rows="2" maxlength="600"></textarea></label>
                   <button type="button" id="clear-measurement" hidden>Clear Measurement</button>
-                  <button type="button" id="remove-point" class="danger">Remove Point</button>
                 </div>
               </details>
             </div>
@@ -121,12 +123,11 @@
         <section class="panel result" aria-labelledby="result-title">
           <div class="result-main">
             <h2 id="result-title">Travel Time to Main System</h2>
-            <div class="delay-readout"><output id="delay">—</output><span>ms</span></div>
+            <div class="delay-readout"><output id="delay" aria-label="Travel time in milliseconds" aria-describedby="result-note">—</output><span>ms</span></div>
             <p id="result-note" class="help"></p>
           </div>
           <dl class="metrics" id="result-metrics" hidden>
-            <div><dt id="path-label">Distance to Main System</dt><dd id="path-value">—</dd></div>
-            <div id="second-metric" hidden><dt id="angle-label"></dt><dd id="angle-value">—</dd></div>
+            <div><dt>Distance to Main System</dt><dd id="path-value">—</dd></div>
           </dl>
           <dl class="metrics angular-comparison" id="angular-comparison" hidden>
             <div><dt>Base-to-Base Distance</dt><dd id="base-distance-value"></dd></div>
@@ -143,20 +144,42 @@
           <div class="plot">
             <svg id="diagram" viewBox="0 0 520 258" role="img" aria-label="Live acoustic path diagram"></svg>
           </div>
-          <div class="legend" id="legend"></div>
           <section class="angular-calculation" id="angular-calculation" aria-labelledby="calculation-title" hidden>
-            <h3 id="calculation-title">Calculation</h3>
-            <dl class="equations">
-              <div class="height-equation">
-                <dt>Height Difference</dt>
-                <dd>
-                  <span id="math-height"></span>
-                  <img class="calculation-logo" src="db-labs-logo.png" alt="dB Labs" width="82" height="16">
-                </dd>
-              </div>
-              <div><dt>Distance to Main System</dt><dd id="math-distance"></dd></div>
-              <div><dt>Delay</dt><dd id="math-delay"></dd></div>
-            </dl>
+            <h3 id="calculation-title">How the Delay Is Calculated</h3>
+            <ol class="calculation-steps" role="list">
+              <li>
+                <span class="step-icon step-height" aria-hidden="true"></span>
+                <div>
+                  <h4>
+                    Height Difference
+                    <img class="calculation-logo" src="db-labs-logo.png" alt="dB Labs" width="82" height="16">
+                  </h4>
+                  <p>Subtract the shorter stand height from the taller one to get <strong data-calculation="heightDifference"></strong>.</p>
+                </div>
+              </li>
+              <li>
+                <span class="step-icon step-distance" aria-hidden="true"></span>
+                <div>
+                  <h4>Distance to Main System</h4>
+                  <p><span data-calculation="baseDistance"></span> across and <span data-calculation="heightDifference"></span> vertically give a <strong data-calculation="pathDistance"></strong> diagonal.</p>
+                </div>
+              </li>
+              <li>
+                <span class="step-icon step-delay" aria-hidden="true"></span>
+                <div>
+                  <h4>Travel Time</h4>
+                  <p>Sound travels <span data-calculation="pathDistance"></span> at <span data-calculation="soundSpeed"></span> in <strong data-calculation="travelTime"></strong>.</p>
+                </div>
+              </li>
+            </ol>
+            <details class="calculation-equations">
+              <summary>Equations</summary>
+              <dl class="equations">
+                <div><dt>Height Difference</dt><dd data-calculation="height"></dd></div>
+                <div><dt>Distance to Main System</dt><dd data-calculation="distance"></dd></div>
+                <div><dt>Travel Time</dt><dd data-calculation="delay"></dd></div>
+              </dl>
+            </details>
           </section>
         </section>
 

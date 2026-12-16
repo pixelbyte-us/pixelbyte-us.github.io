@@ -46,6 +46,7 @@ button,button * {
   justify-content:space-between
 }
 .wordmark {
+  text-transform:uppercase;
   color:#eaf2fc;
   text-decoration:none;
   font-size:12px;
@@ -456,6 +457,7 @@ kbd {
   margin-bottom:7px;
   font-size:9px
 }
+.amber-log-mark { display:none }
 h2 {
   margin:0;
   font-size:19px;
@@ -1211,10 +1213,10 @@ body.is-recording .session-label {
 }
 .workspace-heading {
   grid-area:heading;
-  display:flex;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
   align-items:center;
-  justify-content:space-between;
-  gap:20px
+  gap:0 20px
 }
 .workspace-heading .eyebrow {
   margin-bottom:6px
@@ -1228,7 +1230,7 @@ body.is-recording .session-label {
   width:min(340px,48vw);
   margin-top:12px
 }
-.session-name-field > span {
+.session-name-field > label {
   color:#8fa0b4;
   font-size:9px;
   font-weight:750;
@@ -1950,18 +1952,14 @@ body.is-recording .session-label {
 }
 .theme-toggle {
   min-height:38px;
-  display:inline-flex;
-  align-items:center;
-  justify-content:center;
-  gap:6px;
-  padding:0 10px;
+  padding:0 6px;
   border:1px solid #34475d;
   border-radius:7px;
   background:#101720;
   color:#d5e2f1;
   cursor:pointer;
   font:inherit;
-  font-size:10px;
+  font-size:11px;
   font-weight:700;
   transition:background .16s,border-color .16s,box-shadow .16s
 }
@@ -1974,7 +1972,6 @@ body.is-recording .session-label {
   outline:2px solid #8ac5ff;
   outline-offset:2px
 }
-.theme-toggle-icon { font-size:16px;line-height:1 }
 .button[hidden],
 .midi-learn-row[hidden] {
   display:none !important
@@ -2145,8 +2142,7 @@ body.live-concert-mode .button-marker {
 .welcome-dialog::backdrop { background:#03070ce8;backdrop-filter:blur(5px) }
 .welcome-card { display:grid;gap:13px;padding:clamp(20px,5vw,30px) }
 .welcome-brand { display:flex;align-items:center;width:max-content;gap:0;min-height:42px }
-.welcome-brand .db-labs-logo { width:70px;height:42px }
-.welcome-brand .db-labs-name { font-size:18px }
+.welcome-brand .db-labs-logo { width:152px }
 .welcome-card h2 { margin:0;color:#e6f1fc;font-size:clamp(23px,6vw,30px);letter-spacing:-.03em }
 .welcome-lead { margin:0;color:#a8b8cb;font-size:13px;line-height:1.6 }
 .welcome-features { display:grid;gap:8px;margin:0;padding:0;list-style:none }
@@ -2483,8 +2479,7 @@ body.live-concert-mode .button-marker {
   .wordmark { gap:6px;font-size:9px;letter-spacing:.1em }
   .wordmark-mark { width:24px;height:24px }
   .topbar-tool-button,.manual-button,.mode-toggle-button { padding:0 5px;font-size:8px }
-  .theme-toggle { width:32px;min-width:32px;min-height:34px;padding:0;justify-content:center }
-  .theme-toggle-label { display:none }
+  .theme-toggle { min-height:34px;padding:0 2px;font-size:10px }
   .beta-panel {
     width:calc(100vw - 16px);
     max-height:96vh;
@@ -2593,7 +2588,7 @@ html.light-theme h2,
 html.light-theme .take-number-line { color:#26384c }
 html.light-theme .workspace-heading .eyebrow,
 html.light-theme .eyebrow { color:#3478a9 }
-html.light-theme .session-name-field > span { color:#756958 }
+html.light-theme .session-name-field > label { color:#756958 }
 html.light-theme .session-name-field input { border-color:#c6b8a5;background:#faf7f1;color:#443b33 }
 html.light-theme .session-name-field small { color:#83786b }
 html.light-theme .intro,
@@ -2790,7 +2785,7 @@ html.light-theme .beta-doc-table th,
 html.light-theme .beta-doc-table td { border-color:#d5dee6 }
 html.light-theme .beta-change-entry { border-color:#cbd7e1;background:#e8eff5 }
 html.light-theme .beta-change-entry span { color:#586e83 }
-html.light-theme .db-labs-logo { filter:drop-shadow(0 0 7px #db55702a) }
+html.light-theme .db-labs-logo { padding:4px 7px;border-radius:7px;background:#282522 }
 html.light-theme .manual-shell .manual-top { border-color:#cbd5df }
 html.light-theme .manual-shell .manual-top a { color:#315f84 }
 html.light-theme .manual-shell .manual-title { color:#26384c }
@@ -3156,9 +3151,6 @@ html.light-theme .toast { border-color:#b9cbc6;background:#f7faf8;color:#354d49;
 .db-labs-lockup.is-developer-holding .db-labs-logo {
   filter:drop-shadow(0 0 9px #ff54866b)
 }
-.db-labs-lockup.is-developer-holding .db-labs-name {
-  text-shadow:0 0 7px #ff54864d
-}
 html.light-theme .db-labs-lockup::before {
   background:radial-gradient(ellipse,#c76d7778 0%,#c99a5870 38%,transparent 74%)
 }
@@ -3170,34 +3162,13 @@ html.light-theme .db-labs-lockup::before {
   .db-labs-lockup.is-developer-holding::before { animation:none;opacity:.48;transform:scale(1.04) }
 }
 .db-labs-logo {
-  width:70px;
-  height:42px;
-  overflow:visible;
-  filter:drop-shadow(0 0 8px #ff54863d)
-}
-.db-labs-name {
-  background:linear-gradient(105deg,#ff4f87,#ffc45c);
-  background-clip:text;
-  -webkit-background-clip:text;
-  -webkit-text-fill-color:transparent;
-  color:transparent;
-  font-family:Georgia,"Times New Roman",serif;
-  font-size:18px;
-  font-weight:700;
-  letter-spacing:-.02em;
-  line-height:1;
-  white-space:nowrap
+  display:block;
+  width:116px;
+  height:auto
 }
 @media(max-width:560px) {
-  .db-labs-lockup {
-    gap:0
-  }
   .db-labs-logo {
-    width:64px;
-    height:36px
-  }
-  .db-labs-name {
-    font-size:16px
+    width:98px
   }
 }
 
@@ -3466,7 +3437,7 @@ html:not(.light-theme) .marker-row:nth-child(even) { background:#ffffff03 }
 html:not(.light-theme) .marker-row[data-type="False take"] { background:#2b2022 }
 html:not(.light-theme) .marker-row[data-type="Noise"] { background:#25222a }
 html:not(.light-theme) .tools-menu { border-color:#3a3b3f;background:#1c1d20;box-shadow:0 14px 34px #0009 }
-html:not(.light-theme) .session-name-field > span { color:#9a9aa1 }
+html:not(.light-theme) .session-name-field > label { color:#9a9aa1 }
 html:not(.light-theme) .session-name-field input { border-color:#44454a;background:#17181a;color:#e8e8eb }
 html:not(.light-theme) .session-name-field small { color:#93939a }
 html:not(.light-theme) .tools-menu-setting { border-color:#36373b;background:#1d1e21;color:#c1c1c7 }
@@ -4090,7 +4061,6 @@ html.light-theme .screen-wake-indicator[data-state="unavailable"] .screen-wake-l
 }
 @media(min-width:561px) and (max-width:900px) {
   .topbar-actions { gap:8px }
-  .theme-toggle-label { display:none }
   .screen-wake-indicator { padding:0 5px;font-size:7px;letter-spacing:.02em }
 }
 .history-time-format {
@@ -4133,6 +4103,7 @@ html.light-theme .history-time-format { color:#837665 }
 }
 
 .session-memory-controls {
+  grid-column:1 / -1;
   display:grid;
   grid-template-columns:minmax(0,1fr) auto;
   align-items:start;
@@ -4141,16 +4112,8 @@ html.light-theme .history-time-format { color:#837665 }
   max-width:100%;
   margin-top:12px
 }
-.workspace-heading > div:first-child { min-width:0;flex:1 }
-.session-memory-controls .session-name-field { width:auto;min-width:0;margin:0 }
-.session-memory-controls label { display:grid;gap:5px;min-width:0 }
-.session-memory-controls label > span {
-  color:#9a9aa1;
-  font-size:9px;
-  font-weight:750;
-  letter-spacing:.14em
-}
-.session-memory-controls select,
+.session-memory-controls > label,
+.session-memory-controls > small { grid-column:1 / -1 }
 .session-new-button {
   min-width:0;
   min-height:36px;
@@ -4161,10 +4124,8 @@ html.light-theme .history-time-format { color:#837665 }
   font:inherit;
   font-size:11px
 }
-.session-memory-controls select { padding:6px 8px }
-.session-new-button { align-self:start;margin-top:16px;min-width:96px;padding:0 10px;white-space:nowrap;cursor:pointer;font-weight:700 }
+.session-new-button { align-self:stretch;min-width:96px;padding:0 10px;white-space:nowrap;cursor:pointer;font-weight:700 }
 .session-new-button:hover { border-color:#579bd2;box-shadow:0 3px 10px #278ceb25 }
-.session-memory-controls select:focus-visible,
 .session-new-button:focus-visible { outline:2px solid #7aa4ca;outline-offset:2px }
 .button-marker { position:relative;overflow:hidden }
 .button-label-stack { display:grid;gap:3px;text-align:left;line-height:1.05 }
@@ -4192,8 +4153,6 @@ html.light-theme .history-time-format { color:#837665 }
 .button-marker.long-press-complete { box-shadow:0 0 0 2px #53a6ff35 }
 @keyframes skip-hold-progress { to { transform:scaleX(1) } }
 
-html.light-theme .session-memory-controls label > span { color:#756958 }
-html.light-theme .session-memory-controls select,
 html.light-theme .session-new-button {
   border-color:#c2b39f;
   background:#f6f1e9;
@@ -4425,3 +4384,272 @@ html.light-theme .beta-report-options input { accent-color:#9a6336 }
 html.light-theme .marker-time-edit:hover,
 html.light-theme .marker-time-edit:focus-visible { border:0!important;background:transparent!important;box-shadow:none!important;transform:none!important }
 
+/* Phone menus follow the wrapped toolbar and stay inside the page gutters. */
+@media(max-width:560px) {
+  .topbar { position:relative }
+  .topbar-actions { width:100%;justify-content:flex-start }
+  .screen-wake-control { position:static }
+  .screen-wake-tooltip { top:100%;right:0;max-width:100%;overflow-wrap:anywhere }
+  .tools-menu { position:static;width:100%;margin-top:12px }
+  .tools-menu-setting select,
+  .tools-menu-setting input,
+  .sequoia-audio-options select,
+  .controller-profile-fields input,
+  .controller-profile-fields select { font-size:16px }
+  .share-actions .sequoia-export-option { grid-column:1 / -1 }
+  .share-actions .sequoia-audio-options { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .share-option { overflow-wrap:anywhere }
+  .workspace-heading { gap:0 10px }
+  .session-memory-controls input,.session-new-button { min-height:44px }
+  .beta-status-card { display:grid;grid-template-columns:auto minmax(0,1fr);padding-right:30px }
+  .diag-help[open] { position:static;grid-column:1 / -1 }
+  .diag-help[open] summary { position:absolute;top:6px;right:6px }
+  .diag-help p { position:static;width:auto;overflow-wrap:anywhere }
+}
+
+@media(max-width:360px) {
+  .share-actions .sequoia-audio-options { grid-template-columns:1fr }
+}
+
+
+/* Amber matches the software card and session log on the portfolio. */
+html[data-theme="amber"] {
+  --page:#151411;
+  --line:#3b352c;
+  --text:#f5efe4;
+  --muted:#bfb6a8;
+  --blue:#efb975;
+  --amber-ink:#24180d;
+  --amber-panel:#1a1815;
+  --amber-control:#201e19;
+  --amber-hover:#302a23;
+  --amber-edge:#685a44;
+  --amber-sage:#a2b78a;
+  --amber-rose:#ee999d;
+  --amber-shadow:0 15px 32px #0006;
+  --amber-serif:"Iowan Old Style","Palatino Linotype","Book Antiqua",Georgia,serif;
+  --amber-mono:ui-monospace,monospace;
+  font-family:system-ui,-apple-system,sans-serif;
+  accent-color:var(--blue)
+}
+html[data-theme="amber"] body {
+  background:radial-gradient(ellipse at 68% 40%,#484133 0%,#302a23 57%,#262119 100%);
+  background-attachment:fixed;
+  color:var(--text)
+}
+html[data-theme="amber"] :is(.topbar,.manual-top,.history-columns,.history-footer,.manual-table th,.manual-table td) { border-color:var(--line) }
+html[data-theme="amber"] .wordmark {
+  gap:10px;
+  color:var(--text);
+  font-size:.93rem;
+  font-weight:650;
+  letter-spacing:0;
+  text-transform:none
+}
+html[data-theme="amber"] .wordmark-mark {
+  border:0;
+  border-radius:5px;
+  background:var(--blue);
+  color:var(--amber-ink);
+  box-shadow:none
+}
+html[data-theme="amber"] :is(.workspace-heading h1,.manual-title) {
+  color:var(--text);
+  font:400 clamp(2rem,4.8vw,4.5rem)/.98 var(--amber-serif);
+  letter-spacing:-.055em
+}
+html[data-theme="amber"] :is(.eyebrow,.workspace-heading .eyebrow,.take-counter .eyebrow,.timer-topline,.manual-table th,.manual-section h3,.manual-section a,.manual-top .manual-button) { color:var(--blue) }
+html[data-theme="amber"] :is(.intro,.utility-intro,.share-help,.welcome-lead,.manual-lead,.timer-footnote,.take-counter-note,.history-columns,.history-footer,.empty-state,.history-time-format,.timecode-rate,.session-name-field small,.session-name-field > label,.manual-table td,.button-label-stack small,.free-run-rate-hint,.reset-button,.midi-status,.daw-sync-status,.status-message) { color:var(--muted) }
+
+html[data-theme="amber"] :is(.take-counter,.timer-card:not(.is-recording),.control-panel,.history-panel,.daw-sync-panel,.midi-map-panel,.share-panel,.manual-section) {
+  border-color:var(--amber-edge);
+  border-radius:8px;
+  background:var(--amber-panel);
+  box-shadow:var(--amber-shadow)
+}
+html[data-theme="amber"] :is(.take-number-line,.timecode) {
+  color:var(--text);
+  text-shadow:none
+}
+html[data-theme="amber"] .timecode { font-family:var(--amber-mono) }
+html[data-theme="amber"] .timer-card:not(.is-recording) .live-label {
+  border-color:var(--line);
+  background:var(--amber-control);
+  color:var(--muted)
+}
+html[data-theme="amber"] .timer-card.is-recording { background:#291e1c }
+html[data-theme="amber"] .history-panel.is-recording { border-color:#80343d }
+
+html[data-theme="amber"] .history-panel {
+  --log-grid:6.2rem minmax(0,1fr) minmax(4rem,auto) 28px;
+  --log-inset:clamp(12px,2vw,25px)
+}
+html[data-theme="amber"] .history-heading {
+  padding:var(--log-inset);
+  gap:10px
+}
+html[data-theme="amber"] .history-title-group {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr);
+  column-gap:10px;
+  align-items:center
+}
+html[data-theme="amber"] .amber-log-mark {
+  display:grid;
+  grid-row:1 / 4;
+  width:27px;
+  height:27px;
+  font-weight:650
+}
+html[data-theme="amber"] .history-heading .eyebrow { margin-bottom:3px }
+html[data-theme="amber"] .history-heading h2 {
+  color:var(--text);
+  font-size:.93rem;
+  font-weight:650;
+  letter-spacing:0
+}
+html[data-theme="amber"] :is(.history-columns,.marker-row) {
+  grid-template-columns:var(--log-grid);
+  grid-template-areas:"time marker reference remove";
+  gap:clamp(8px,1.35vw,20px);
+  padding-inline:var(--log-inset)
+}
+html[data-theme="amber"] .history-columns span:first-child,
+html[data-theme="amber"] .marker-name { grid-area:marker }
+html[data-theme="amber"] .history-columns span:nth-child(2),
+html[data-theme="amber"] .marker-take-number { grid-area:reference }
+html[data-theme="amber"] .history-columns span:nth-child(3),
+html[data-theme="amber"] .marker-time-edit { grid-area:time }
+html[data-theme="amber"] .history-columns span:last-child,
+html[data-theme="amber"] .marker-delete-button { grid-area:remove }
+html[data-theme="amber"] .marker-list {
+  scrollbar-color:var(--amber-edge) transparent;
+  margin-inline:var(--log-inset)
+}
+html[data-theme="amber"] .marker-list .marker-row {
+  min-height:0;
+  padding:9px 0;
+  border-color:var(--line);
+  background:transparent
+}
+html[data-theme="amber"] .marker-name {
+  gap:8px;
+  min-width:0;
+  color:var(--text);
+  font-size:.82rem;
+  font-weight:400;
+  overflow-wrap:anywhere
+}
+html[data-theme="amber"] .marker-take-number {
+  min-width:0;
+  color:var(--muted);
+  font:inherit;
+  font-size:.78rem;
+  overflow-wrap:anywhere
+}
+html[data-theme="amber"] .marker-time-edit { justify-self:start }
+html[data-theme="amber"] .marker-time {
+  color:var(--blue);
+  font:.82rem/1.6 var(--amber-mono);
+  letter-spacing:0
+}
+html[data-theme="amber"] .marker-time-edit:is(:hover,:focus-visible) .marker-time { color:var(--text) }
+html[data-theme="amber"] .marker-list .marker-symbol {
+  flex:0 0 5px;
+  width:5px;
+  height:5px;
+  border:0;
+  border-radius:50%;
+  background:var(--amber-sage);
+  font-size:0
+}
+html[data-theme="amber"] .marker-row:is([data-type="Noise"],[data-type="Intermission"]) .marker-symbol { background:var(--blue) }
+html[data-theme="amber"] .marker-row[data-type="False take"] .marker-symbol { background:var(--amber-rose) }
+html[data-theme="amber"] .marker-delete-button {
+  border-color:transparent;
+  background:transparent;
+  color:var(--muted)
+}
+html[data-theme="amber"] .marker-delete-button:hover {
+  border-color:#86514c;
+  background:#362320;
+  color:var(--amber-rose);
+  box-shadow:none;
+  transform:none
+}
+html[data-theme="amber"] .history-footer { padding-inline:var(--log-inset) }
+html[data-theme="amber"] .empty-glyph { color:var(--blue);text-shadow:none }
+html[data-theme="amber"] :is(.history-time-format span,.log-toggle-arrow,.session-label) { color:var(--muted) }
+html[data-theme="amber"] body.is-recording .session-label { color:var(--amber-rose) }
+
+html[data-theme="amber"] :is(.tools-menu,.tools-menu-setting,.tools-menu-note,.welcome-dialog,.beta-panel,.beta-panel-heading,.beta-doc-section,.beta-panel-footer,.beta-version-strip,.toast,.retime-dialog,.controller-profile-manager,.screen-wake-tooltip,.sysex-status-tooltip,.marker-time-editor,.beta-storage-summary,.beta-report-options) {
+  border-color:var(--amber-edge);
+  background:var(--amber-panel);
+  color:var(--text)
+}
+html[data-theme="amber"] :is(.share-option,.welcome-features li,.sync-readouts p,.sync-readouts label,.sync-setup-notes,.midi-learn-row,.second-half-start-editor,.beta-status-card,.beta-compat-card,.beta-event-log,.retime-preview,kbd) {
+  border-color:var(--line);
+  background:var(--amber-control);
+  color:var(--muted)
+}
+html[data-theme="amber"] :is(.midi-device-label,.midi-assignment,.sync-readouts strong,.sync-setup-notes summary,.welcome-mode-label,.welcome-features strong,.second-half-start-copy strong,.controller-profile-manager h3,.beta-doc-section h3,.beta-doc-section h4,.beta-doc-table th,.beta-event-category,.retime-preview strong) { color:var(--blue) }
+html[data-theme="amber"] :is(.share-format,.share-mode-note,.sequoia-audio-options label,.sequoia-size-estimate,.second-half-start-copy span,.welcome-dismiss,.welcome-footnote,.controller-profile-fields label,.retime-intro,.retime-rate-field,.retime-explanation p,.beta-doc-section p,.beta-doc-section li,.manual-section p,.manual-section li) { color:var(--muted) }
+html[data-theme="amber"] :is(.sync-connection-indicator,.sysex-status-indicator,.screen-wake-indicator) {
+  background:var(--amber-panel);
+  box-shadow:none
+}
+html[data-theme="amber"] :is(.sync-connection-indicator,.sysex-status-indicator,.screen-wake-indicator):is([data-state="unknown"],[data-state="disconnected"]) {
+  border-color:var(--line);
+  color:var(--muted)
+}
+html[data-theme="amber"] :is(input:not([type="checkbox"]),select,textarea) {
+  border-color:var(--amber-edge);
+  background:var(--amber-panel);
+  color:var(--text)
+}
+html[data-theme="amber"] input::placeholder { color:#a69b8a }
+
+html[data-theme="amber"] :is(.button:not(.button-record):not(.is-stop-holding),.topbar-tool-button,.mode-toggle-button,.manual-button,.theme-toggle,.log-toggle,.midi-close-button,.midi-learn-button,.midi-preset-button,.welcome-mode-button,.session-new-button,.retime-session-button,.retime-undo-button,.tools-menu button,.second-half-start-editor button,.marker-time-editor button) {
+  border-color:var(--amber-edge);
+  border-radius:4px;
+  background:var(--amber-control);
+  color:var(--text);
+  box-shadow:none
+}
+html[data-theme="amber"] :is(.button:not(.button-record):not(.is-stop-holding),.topbar-tool-button,.mode-toggle-button,.manual-button,.theme-toggle,.log-toggle,.midi-close-button,.midi-learn-button,.midi-preset-button,.welcome-mode-button,.session-new-button,.retime-session-button,.retime-undo-button,.tools-menu button,.second-half-start-editor button,.marker-time-editor button):is(:hover:not(:disabled),[aria-expanded="true"],.is-learning) {
+  border-color:var(--blue);
+  background:var(--amber-hover);
+  color:var(--text);
+  box-shadow:none
+}
+html[data-theme="amber"] :is(.share-button,.share-action-button,.retime-apply-button,.marker-time-editor button[type="submit"]):not(.button-record) {
+  border-color:var(--blue);
+  border-radius:4px;
+  background:var(--blue);
+  color:var(--amber-ink);
+  box-shadow:none
+}
+html[data-theme="amber"] :is(.share-button,.share-action-button,.retime-apply-button,.marker-time-editor button[type="submit"]):not(.button-record):is(:hover:not(:disabled),[aria-expanded="true"]) {
+  border-color:#ffd19b;
+  background:#ffd19b;
+  color:var(--amber-ink);
+  box-shadow:none
+}
+html[data-theme="amber"] .button-marker .button-icon { color:var(--amber-sage) }
+html[data-theme="amber"] .button-marker .false-icon { color:var(--amber-rose) }
+html[data-theme="amber"] :is(.button-marker .noise-icon,#intermission-button .button-icon) { color:var(--blue) }
+html[data-theme="amber"] :is(a,button,input,select,textarea,summary):focus-visible { outline-color:var(--blue) }
+html[data-theme="amber"] .manual-section a:visited { color:#d2b0d9 }
+html[data-theme="amber"] .manual-section a:hover { color:var(--text) }
+html[data-theme="amber"] .manual-callout {
+  border-color:var(--blue);
+  background:var(--amber-control);
+  color:var(--text)!important
+}
+
+@media(max-width:560px) {
+  html[data-theme="amber"] .wordmark { font-size:.84rem;gap:8px }
+  html[data-theme="amber"] .history-panel { --log-grid:5.3rem minmax(0,1fr) 3rem 26px }
+  html[data-theme="amber"] :is(.marker-name,.marker-time) { font-size:.72rem }
+  html[data-theme="amber"] .history-columns { font-size:.49rem;overflow-wrap:anywhere }
+}

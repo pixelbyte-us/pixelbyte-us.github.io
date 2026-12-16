@@ -5,7 +5,7 @@ import { renderDiagram } from '../diagram.js';
 
 function draw(svg, measurement) {
   const solution = solveGeometry(measurement);
-  renderDiagram(svg, { replaceChildren() {} }, measurement.method, solution, (value) => `${value} m`);
+  renderDiagram(svg, measurement.method, solution, (value) => `${value} m`);
 }
 
 test('illustrates both stand heights and keeps the triangle when the mic heights match', () => {

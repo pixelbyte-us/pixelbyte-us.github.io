@@ -1,5 +1,8 @@
-import { makeSessionBackup, parseSessionBackup, sessionBackupFilename } from "./session-backup.js?v=51";
-import { filterRestorableSessionMemories, mergeSessionMemories } from "./session-memory.js?v=51";
+import { makeSessionBackup, parseSessionBackup, sessionBackupFilename } from "./session-backup.js?v=52";
+import {
+  loadSessionMemories, mergeSessionMemories, readSessionMemory,
+  readSessionMemoryEvent, rememberActiveSession, writeSessionMemory
+} from "./session-memory.js?v=54";
 import {
   buildMarkerCsv as createMarkerCsv,
   buildReaperMarkerCsv as createReaperMarkerCsv,
@@ -10,24 +13,24 @@ import {
   createExportTimeline,
   estimateSequoiaDataBytes as calculateSequoiaDataBytes,
   formatMarkerType
-} from "./marker-exports.js?v=51";
+} from "./marker-exports.js?v=52";
 import {
   deriveConcertNumbering,
   deriveRecordingNumbering,
   falseTakeLetters as lettersForFalseTake,
   sortMarkersChronologically,
   toRomanNumeral
-} from "./marker-numbering.js?v=51";
+} from "./marker-numbering.js?v=52";
 import {
   MIDI_PRESET_FORMAT,
   createControllerProfileSnapshot,
   validateControllerProfile as validateControllerProfileData,
   validateMidiPreset as validateMidiPresetData
-} from "./controller-profiles.js?v=51";
+} from "./controller-profiles.js?v=52";
 import {
   createMarkerReportSnapshot,
   summarizeSamples
-} from "./runtime-diagnostics.js?v=51";
+} from "./runtime-diagnostics.js?v=52";
 import {
   FRAME_RATES,
   caretAfterTimecodeDigits,
@@ -41,7 +44,7 @@ import {
   rateById,
   rateFromCode,
   timecodeToFrameIndex
-} from "./timecode.js?v=51";
+} from "./timecode.js?v=52";
 
 /*
  * Take Tracker interactions
@@ -53,9 +56,9 @@ import {
  */
 
 // Keep this metadata aligned with the Developer version strip and dated notes.
-const APP_VERSION = "Beta 1.10";
+const APP_VERSION = "Beta 1.13";
 const APP_VERSION_DATE = "2026-12-11";
-const APP_CHANGE_NOTE = "test: add export and session-memory regression coverage";
+const APP_CHANGE_NOTE = "perf: save session records individually";
 const REPORT_SCHEMA = "db-labs-take-tracker-reliability";
 const REPORT_SCHEMA_VERSION = 1;
 
@@ -80,7 +83,6 @@ const markerLogs = { recording: [], concert: [] };
 const concertSkipEvents = [];
 const manualTimecodeSegments = new Map();
 const SESSION_BACKUP_KEY = "takeManagerSessionBackup";
-const SESSION_COLLECTION_KEY = "takeManagerSavedSessions";
 const SESSION_BACKUP_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const statusText = document.querySelector("#status-text");
 const liveLabel = document.querySelector("#live-label");
@@ -94,7 +96,7 @@ const takeSuffixDisplay = document.querySelector("#take-suffix");
 const logToggle = document.querySelector("#log-toggle");
 const logToggleLabel = document.querySelector("#log-toggle-label");
 const modeToggleButton = document.querySelector("#mode-toggle-button");
-const themeToggleButton = document.querySelector("#theme-toggle");
+const themeSelect = document.querySelector("#theme-select");
 const sessionModeLabel = document.querySelector("#session-mode-label");
 const sessionTitle = document.querySelector("#session-title");
 const sessionNameInput = document.querySelector("#session-name");
@@ -1219,7 +1221,9 @@ function renderMainWakeLockStatus() {
     requesting: ["requesting", "REQUESTING", "Requesting screen-sleep prevention while this page is visible."],
     active: ["active", "SLEEP PREVENTED", "The browser granted screen-sleep prevention. It releases when this page is hidden and cannot prevent background suspension."],
     suspended: ["warning", "BACKGROUND", "The browser releases screen-sleep prevention when this page is hidden. Return here to request it again."],
-    "needs-gesture": ["warning", "TAP TO ENABLE", "On iPhone and iPad, the browser may require a user gesture. Tap or press a key to retry screen-sleep prevention."],
+    "needs-gesture": isSafariOnMacOS()
+      ? ["warning", "CLICK TO ENABLE", "Safari did not grant its startup request. Click this status to retry from a user action; if it remains unavailable, check Developer diagnostics."]
+      : ["warning", "TAP TO ENABLE", "On iPhone and iPad, the browser may require a user gesture. Tap or press a key to retry screen-sleep prevention."],
     unsupported: ["unavailable", "UNSUPPORTED", "This browser does not support screen-sleep prevention. Adjust the device Auto-Lock settings if needed."],
     unavailable: ["unavailable", "UNAVAILABLE", `The browser could not prevent screen sleep. ${unavailableReason}`],
     released: ["idle", "NOT ACTIVE", "Screen-sleep prevention is not active."]
@@ -1262,7 +1266,8 @@ screenWakeIndicator.addEventListener("blur", () => {
   screenWakeHelpFocusDismissed = false;
   updateScreenWakeTooltip();
 });
-screenWakeIndicator.addEventListener("click", () => {
+screenWakeIndicator.addEventListener("click", (event) => {
+  retryScreenWakeLockOnUserInput(event);
   screenWakeHelpPinned = !screenWakeHelpPinned;
   screenWakeHelpFocusDismissed = !screenWakeHelpPinned && screenWakeHelpFocused;
   updateScreenWakeTooltip();
@@ -1336,7 +1341,8 @@ async function syncScreenWakeLock({ userInitiated = false } = {}) {
       updateDiagnostics();
     }, { once: true });
   } catch (error) {
-    screenWakeLockState = !userInitiated && error?.name === "NotAllowedError" && isAppleMobilePlatform() ? "needs-gesture" : "unavailable";
+    const gestureMayHelp = !userInitiated && error?.name === "NotAllowedError" && (isAppleMobilePlatform() || isSafariOnMacOS());
+    screenWakeLockState = gestureMayHelp ? "needs-gesture" : "unavailable";
     recordScreenWakeLockEvent(screenWakeLockState, error);
     renderClockRecoveryStatus();
     renderMainWakeLockStatus();
@@ -1761,7 +1767,7 @@ function addMarker(type, symbol, takeLabel = getCurrentMarkerLabel(), actionAt =
 }
 
 function canAddMarkerNow() {
-  if (!activeDawInput || !dawNeedsRelock) return true;
+  if (!activeDawInput || (!dawNeedsRelock && latestDawPosition !== null && !mtcTransportStale)) return true;
   showToast("Waiting for fresh DAW timecode before adding a marker");
   return false;
 }
@@ -2168,28 +2174,6 @@ function toggleSessionMode() {
   if (!sharePanel.hidden) updateSequoiaSizeEstimate();
 }
 
-function getSavedThemePreference() {
-  let cookieTheme = null;
-  try {
-    const cookie = document.cookie.split("; ").find((entry) => entry.startsWith("takeTrackerTheme="));
-    const value = cookie?.slice("takeTrackerTheme=".length);
-    if (value === "light" || value === "dark") cookieTheme = value;
-  } catch { /* Browser storage may be restricted. */ }
-  let storedTheme = null;
-  try {
-    const value = localStorage.getItem("takeTrackerTheme");
-    if (value === "light" || value === "dark") storedTheme = value;
-  } catch { /* Use a legacy cookie if browser storage is restricted. */ }
-  if (cookieTheme) {
-    try {
-      localStorage.setItem("takeTrackerTheme", cookieTheme);
-      document.cookie = "takeTrackerTheme=; Max-Age=0; Path=/; SameSite=Lax";
-    } catch { /* The legacy cookie still supplies the theme for this load. */ }
-    return cookieTheme;
-  }
-  return storedTheme;
-}
-
 let sessionBackupTimeout = null;
 let sessionSaveWarningShown = false;
 const sessionStorageWriteSamples = [];
@@ -2325,9 +2309,18 @@ function forkActiveSessionBeforeRename(nextName) {
   const savedAt = Date.now();
   const preservedSnapshot = createSessionSnapshot(savedAt);
   preservedSnapshot.sessionName = current.name;
-  sessionMemories = sessionMemories.map((memory) => memory.id === current.id
-    ? { ...memory, name: current.name, updatedAt: savedAt, expiresAt: savedAt + SESSION_BACKUP_TTL_MS, snapshot: preservedSnapshot }
-    : memory);
+  const preserved = { ...current, updatedAt: savedAt, expiresAt: savedAt + SESSION_BACKUP_TTL_MS, snapshot: preservedSnapshot };
+  try {
+    const remote = readSessionMemory(localStorage, current.id);
+    if (remote?.updatedAt > activeMemoryBaseUpdatedAt) {
+      sessionMemories = mergeSessionMemories(sessionMemories, [remote]);
+    } else {
+      writeSessionMemory(localStorage, preserved);
+      sessionMemories = mergeSessionMemories(sessionMemories, [preserved]);
+    }
+  } catch {
+    showToast("Could not update the original session · its previous save was kept");
+  }
   forkedFromSessionId = current.id;
   activeMemoryId = createSessionMemoryId();
   activeMemoryBaseUpdatedAt = 0;
@@ -2336,7 +2329,9 @@ function forkActiveSessionBeforeRename(nextName) {
 
 function renderSessionMemorySelector() {
   const fragment = document.createDocumentFragment();
-  const memories = sessionMemories.slice().sort((a, b) => b.updatedAt - a.updatedAt);
+  const now = Date.now();
+  const memories = sessionMemories.filter((memory) => memory.id === activeMemoryId || memory.expiresAt > now)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
   const labelCounts = new Map();
   for (const memory of memories) {
     const option = document.createElement("option");
@@ -2360,18 +2355,15 @@ function saveSessionBackup() {
   if (!activeMemoryId) activeMemoryId = createSessionMemoryId();
   const snapshot = createSessionSnapshot(savedAt);
   const name = sessionNameInput.value.slice(0, 80);
-  let diskSessions = [];
+  let remote;
   try {
-    const stored = JSON.parse(localStorage.getItem(SESSION_COLLECTION_KEY) || "null");
-    diskSessions = Array.isArray(stored?.sessions)
-      ? stored.sessions.filter((memory) => memory && typeof memory.id === "string" && Number.isFinite(memory.expiresAt) && memory.expiresAt > savedAt)
-      : [];
+    remote = readSessionMemory(localStorage, activeMemoryId);
   } catch { /* Browser storage can be unavailable; retain the in-memory list. */ }
 
   // A second tab can update the same saved session. Fork this tab's live state
   // so saving never silently replaces the other tab's newer snapshot.
-  const newerRemoteCopy = diskSessions.find((memory) => memory.id === activeMemoryId && memory.updatedAt > activeMemoryBaseUpdatedAt);
-  if (newerRemoteCopy) {
+  if (remote?.updatedAt > activeMemoryBaseUpdatedAt) {
+    sessionMemories = mergeSessionMemories(sessionMemories, [remote]);
     activeMemoryId = createSessionMemoryId();
     activeMemoryBaseUpdatedAt = 0;
     activeSessionIsCommitted = false;
@@ -2379,24 +2371,20 @@ function saveSessionBackup() {
     logDiagnosticEvent("Session storage", "Another tab changed this session; this tab was saved as a separate copy.");
     showToast("Session changed in another tab · saved this copy separately");
   }
-  sessionMemories = mergeSessionMemories(diskSessions, sessionMemories)
-    .filter((memory) => memory.id !== activeMemoryId);
-  sessionMemories.push({
+  const memory = {
     id: activeMemoryId,
     name,
     updatedAt: savedAt,
     expiresAt: savedAt + SESSION_BACKUP_TTL_MS,
     snapshot
-  });
+  };
+  sessionMemories = mergeSessionMemories(sessionMemories, [memory]);
 
+  let saved = false;
   try {
-    localStorage.setItem(SESSION_COLLECTION_KEY, JSON.stringify({ version: 1, activeSessionId: activeMemoryId, sessions: sessionMemories }));
-    recordSessionStorageWrite(storageWriteStartedAt, true);
-    activeMemoryBaseUpdatedAt = savedAt;
-    localStorage.removeItem(SESSION_BACKUP_KEY);
-    sessionSaveWarningShown = false;
+    writeSessionMemory(localStorage, memory);
+    saved = true;
   } catch {
-    recordSessionStorageWrite(storageWriteStartedAt, false);
     // Preserve the previous on-disk collection and tell the operator that the
     // latest changes are only in memory until browser storage is available.
     if (!sessionSaveWarningShown) {
@@ -2405,7 +2393,15 @@ function saveSessionBackup() {
       showToast("Session save failed · browser storage may be full");
     }
   }
+  recordSessionStorageWrite(storageWriteStartedAt, saved);
+  if (saved) {
+    activeMemoryBaseUpdatedAt = savedAt;
+    sessionSaveWarningShown = false;
+    rememberActiveSession(localStorage, activeMemoryId);
+    try { localStorage.removeItem(SESSION_BACKUP_KEY); } catch { /* The new collection has already been saved. */ }
+  }
   renderSessionMemorySelector();
+  return saved;
 }
 
 function applySessionSnapshot(backup) {
@@ -2477,13 +2473,12 @@ function applySessionSnapshot(backup) {
 
 function restoreSessionBackup() {
   const now = Date.now();
-  let collection;
+  let storedActiveId;
   try {
-    collection = JSON.parse(localStorage.getItem(SESSION_COLLECTION_KEY) || "null");
-  } catch {
-    collection = null;
-  }
-  sessionMemories = filterRestorableSessionMemories(collection?.sessions, now);
+    const loaded = loadSessionMemories(localStorage, now);
+    sessionMemories = loaded.sessions.sort((a, b) => b.updatedAt - a.updatedAt);
+    storedActiveId = loaded.activeSessionId;
+  } catch { /* Storage may be disabled. The session can still run in memory. */ }
 
   if (!sessionMemories.length) {
     let legacyBackup;
@@ -2510,8 +2505,8 @@ function restoreSessionBackup() {
     return false;
   }
 
-  activeMemoryId = sessionMemories.some((memory) => memory.id === collection?.activeSessionId)
-    ? collection.activeSessionId
+  activeMemoryId = sessionMemories.some((memory) => memory.id === storedActiveId)
+    ? storedActiveId
     : sessionMemories[0].id;
   const activeMemory = sessionMemories.find((memory) => memory.id === activeMemoryId);
   activeMemoryBaseUpdatedAt = Number(activeMemory?.updatedAt) || 0;
@@ -2525,16 +2520,14 @@ function restoreSessionBackup() {
 // Keep the saved-session picker current across tabs. A conflicting active
 // session is forked by saveSessionBackup() before the next write.
 window.addEventListener("storage", (event) => {
-  if (event.key !== SESSION_COLLECTION_KEY || !event.newValue) return;
   try {
-    const collection = JSON.parse(event.newValue);
-    if (!Array.isArray(collection?.sessions)) return;
-    const remoteActive = collection.sessions.find((memory) => memory.id === activeMemoryId);
-    if (remoteActive && remoteActive.updatedAt > activeMemoryBaseUpdatedAt) {
+    const memory = readSessionMemoryEvent(event.key, event.newValue, Date.now());
+    if (!memory) return;
+    if (memory.id === activeMemoryId && memory.updatedAt > activeMemoryBaseUpdatedAt) {
       logDiagnosticEvent("Session storage", "Another open tab updated this session. The next save from this tab will be preserved as a separate copy.");
       showToast("Session updated in another tab · this tab will save a separate copy");
     }
-    sessionMemories = mergeSessionMemories(sessionMemories, collection.sessions);
+    sessionMemories = mergeSessionMemories(sessionMemories, [memory]);
     renderSessionMemorySelector();
   } catch {
     logDiagnosticEvent("Session storage", "Another tab wrote session data that could not be read as a saved-session collection.");
@@ -2542,20 +2535,26 @@ window.addEventListener("storage", (event) => {
 });
 
 function createNewSessionMemory() {
-  saveSessionBackup();
+  if (!saveSessionBackup()) {
+    showToast("Could not save the current session · kept open");
+    return;
+  }
   activeMemoryId = createSessionMemoryId();
   activeMemoryBaseUpdatedAt = 0;
   activeSessionIsCommitted = false;
   forkedFromSessionId = null;
   resetSession();
-  saveSessionBackup();
+  const saved = saveSessionBackup();
   renderSessionMemorySelector();
   sessionNameInput.focus();
-  showToast("New session started · previous session saved");
+  showToast(saved ? "New session started · previous session saved" : "New session started · changes are in memory only");
 }
 
 function saveCurrentSessionMemory() {
-  saveSessionBackup();
+  if (!saveSessionBackup()) {
+    showToast("Could not save · changes are in memory only");
+    return;
+  }
   if (sessionNameInput.value.trim()) activeSessionIsCommitted = true;
   forkedFromSessionId = null;
   renderSessionMemorySelector();
@@ -2574,7 +2573,12 @@ function switchSessionMemory(memoryId) {
     updateSessionMemoryActionButton();
     return;
   }
-  saveSessionBackup();
+  if (!saveSessionBackup()) {
+    sessionNameInput.value = String(sessionMemories.find((memory) => memory.id === activeMemoryId)?.name ?? "");
+    updateSessionMemoryActionButton();
+    showToast("Could not save the current session · kept open");
+    return;
+  }
   cancelStopHold();
   isRecording = false;
   void syncScreenWakeLock();
@@ -2629,37 +2633,33 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-// Some iPad browsers require a user gesture before granting a wake lock.
+// Retry a rejected wake lock from a trusted input event.
 function retryScreenWakeLockOnUserInput(event) {
   if (!event.isTrusted || document.visibilityState !== "visible" || !["needs-gesture", "unavailable"].includes(screenWakeLockState)) return;
   screenWakeLockState = "idle";
   renderMainWakeLockStatus();
   void syncScreenWakeLock({ userInitiated: true });
 }
-document.addEventListener("pointerdown", retryScreenWakeLockOnUserInput, { capture: true, passive: true });
-document.addEventListener("keydown", retryScreenWakeLockOnUserInput, true);
+// Touch activation is available on pointerup. The status button uses its own click.
+document.addEventListener("pointerdown", (event) => {
+  if (event.pointerType === "mouse" && !screenWakeControl.contains(event.target)) retryScreenWakeLockOnUserInput(event);
+}, { capture: true, passive: true });
+document.addEventListener("pointerup", (event) => {
+  if (event.pointerType !== "mouse" && !screenWakeControl.contains(event.target)) retryScreenWakeLockOnUserInput(event);
+}, { capture: true, passive: true });
+document.addEventListener("keydown", (event) => {
+  if (!event.repeat && event.key !== "Escape" && !screenWakeControl.contains(event.target)) retryScreenWakeLockOnUserInput(event);
+}, true);
 
 function isAppleMobilePlatform() {
   return /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 }
 
-function setColorTheme(theme, persist = true) {
-  const isLight = theme === "light";
-  document.documentElement.classList.toggle("light-theme", isLight);
-  themeToggleButton.setAttribute("aria-pressed", String(isLight));
-  themeToggleButton.setAttribute("aria-label", `Switch to ${isLight ? "dark" : "light"} mode`);
-  themeToggleButton.querySelector(".theme-toggle-icon").textContent = isLight ? "☾" : "☼";
-  themeToggleButton.querySelector(".theme-toggle-label").textContent = isLight ? "Dark Mode" : "Light Mode";
-  document.querySelector('meta[name="theme-color"]').content = isLight ? "#eee8df" : "#141517";
-  if (persist) {
-    const savedTheme = isLight ? "light" : "dark";
-    try {
-      localStorage.setItem("takeTrackerTheme", savedTheme);
-    } catch {
-      showToast("Theme changed for this page, but this browser could not save it");
-    }
-  }
+function isSafariOnMacOS() {
+  const agent = navigator.userAgent;
+  return !isAppleMobilePlatform() && /Macintosh|Mac OS X/i.test(agent) && /Safari\//i.test(agent) &&
+    !/(Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS)/i.test(agent);
 }
 
 function isControllerActionAvailable(action) {
@@ -2754,7 +2754,7 @@ function getScreenWakeLockDiagnostic() {
     return { state: "waiting", label: "Requesting screen-sleep prevention" };
   }
   if (screenWakeLockState === "needs-gesture") {
-    return { state: "waiting", label: "Tap or press a key to retry screen-sleep prevention" };
+    return { state: "waiting", label: isSafariOnMacOS() ? "Click the status to retry screen-sleep prevention" : "Tap or press a key to retry screen-sleep prevention" };
   }
   if (screenWakeLockState === "suspended") {
     return { state: "warning", label: "Suspended in background · return to tracker" };
@@ -3403,7 +3403,7 @@ async function importSessionBackup(file) {
   }
   try {
     const imported = parseSessionBackup(await file.text());
-    saveSessionBackup();
+    if (!saveSessionBackup()) throw new Error("Could not save the current session. It is still open.");
     isRecording = false;
     cancelStopHold();
     void syncScreenWakeLock();
@@ -3425,11 +3425,14 @@ async function importSessionBackup(file) {
       dawTransportState.textContent = isRecording ? "Playing · tracker active" : "Stopped · tracker paused";
     }
     updateSessionModeUi();
-    saveSessionBackup();
+    const saved = saveSessionBackup();
+    if (!saved) activeSessionIsCommitted = false;
     renderSessionMemorySelector();
     updateDisplay();
-    sessionBackupStatus.textContent = `Imported “${importedName || "Untitled Session"}” as a new saved session. Existing sessions were kept.`;
-    showToast("Session backup imported · existing sessions kept");
+    sessionBackupStatus.textContent = saved
+      ? `Imported “${importedName || "Untitled Session"}” as a new saved session. Existing sessions were kept.`
+      : "Backup opened in memory. Browser storage could not save it.";
+    showToast(saved ? "Session backup imported · existing sessions kept" : "Backup opened · changes are in memory only");
   } catch (error) {
     sessionBackupStatus.textContent = error.message || "Could not import this session backup.";
   } finally {
@@ -4063,8 +4066,15 @@ function closeToolsMenu() {
 
 toolsMenuButton.addEventListener("click", () => {
   const open = toolsMenu.hidden;
+  if (open) closeSharePanel();
   toolsMenu.hidden = !open;
   toolsMenuButton.setAttribute("aria-expanded", String(open));
+});
+
+document.addEventListener("pointerdown", (event) => {
+  if (!toolsMenu.hidden && !toolsMenu.contains(event.target) && !toolsMenuButton.contains(event.target)) {
+    closeToolsMenu();
+  }
 });
 
 midiMapButton.addEventListener("click", () => {
@@ -4182,7 +4192,18 @@ document.querySelector("#midi-clear-mappings").addEventListener("click", () => {
 });
 
 shareToggleButton.addEventListener("click", () => {
+  closeToolsMenu();
   closeSessionBackupPanel();
+  if (sharePanel.hidden) {
+    midiMapPanel.hidden = true;
+    keyboardControllerPanel.hidden = true;
+    dawSyncPanel.hidden = true;
+    midiMapButton.setAttribute("aria-expanded", "false");
+    keyboardControllerButton.setAttribute("aria-expanded", "false");
+    dawSyncButton.setAttribute("aria-expanded", "false");
+    cancelMidiLearning();
+    cancelKeyboardLearning();
+  }
   sharePanel.hidden = !sharePanel.hidden;
   shareToggleButton.setAttribute("aria-expanded", String(!sharePanel.hidden));
   shareModeNote.textContent = `${sessionMode === "concert" ? "Live Concert" : "Recording Session"} markers`;
@@ -4190,7 +4211,10 @@ shareToggleButton.addEventListener("click", () => {
 });
 sequoiaSampleRateSelect.addEventListener("change", updateSequoiaSizeEstimate);
 sequoiaBitDepthSelect.addEventListener("change", updateSequoiaSizeEstimate);
-document.querySelector("#share-close").addEventListener("click", closeSharePanel);
+document.querySelector("#share-close").addEventListener("click", () => {
+  closeSharePanel();
+  shareToggleButton.focus();
+});
 document.querySelector("#share-csv-button").addEventListener("click", () => shareExport("csv"));
 document.querySelector("#share-midi-button").addEventListener("click", () => shareExport("midi"));
 document.querySelector("#share-reaper-csv-button").addEventListener("click", () => shareExport("reaper-csv"));
@@ -4198,8 +4222,11 @@ document.querySelector("#share-reaper-midi-button").addEventListener("click", ()
 document.querySelector("#share-sequoia-button").addEventListener("click", () => shareExport("sequoia-audio"));
 document.querySelector("#share-reaper-button").addEventListener("click", () => shareExport("reaper"));
 modeToggleButton.addEventListener("click", toggleSessionMode);
-themeToggleButton.addEventListener("click", () => {
-  setColorTheme(themeToggleButton.getAttribute("aria-pressed") === "true" ? "dark" : "light");
+themeSelect.value = document.documentElement.dataset.theme || "dark";
+themeSelect.addEventListener("change", () => {
+  if (!window.takeTrackerTheme.save(themeSelect.value)) {
+    showToast("Theme changed for this page, but this browser could not save it");
+  }
 });
 document.querySelector("#record-button").addEventListener("click", (event) => runWithInputTimestamp(event, getUiInputSource(event), toggleRecording));
 stopButton.addEventListener("pointerdown", (event) => {
@@ -4327,6 +4354,11 @@ developerLogoTrigger.addEventListener("blur", () => {
 // Keyboard shortcuts mirror the labels on the controls. Ignore typing contexts
 // so shortcuts do not interfere if you later add a notes field to this page.
 document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !toolsMenu.hidden && !betaPanel.open && !welcomeDialog.open && !retimeDialog.open) {
+    closeToolsMenu();
+    toolsMenuButton.focus();
+    return;
+  }
   const typing = event.target.matches("input, textarea, select, [contenteditable='true']");
   const key = event.key.toLowerCase();
   const hasModifier = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
@@ -4334,7 +4366,7 @@ document.addEventListener("keydown", (event) => {
 
   // Hidden developer overview: hold D and B together for three seconds.
   // Typing fields and modified shortcuts are deliberately excluded.
-  if (betaPanel.open || welcomeDialog.open) return;
+  if (betaPanel.open || welcomeDialog.open || retimeDialog.open) return;
   if ((key === "d" || key === "b") && !typing && !hasModifier) {
     betaChordKeys.add(key);
     if (betaChordKeys.has("d") && betaChordKeys.has("b") && !betaChordActive) {
@@ -4380,27 +4412,21 @@ document.addEventListener("keydown", (event) => {
   } else if (key === "t" && sessionMode === "recording") {
     event.preventDefault();
     runWithInputTimestamp(event, "keyboard", markTake);
-    showToast("Take marker added");
   } else if (key === "f" && sessionMode === "recording") {
     event.preventDefault();
     runWithInputTimestamp(event, "keyboard", markFalseTake);
-    showToast("False Take marker added");
   } else if (key === "p" && sessionMode === "concert") {
     event.preventDefault();
     runWithInputTimestamp(event, "keyboard", markNewPiece);
-    showToast("New Piece marker added");
   } else if (key === "m" && sessionMode === "concert") {
     event.preventDefault();
     runWithInputTimestamp(event, "keyboard", markMovement);
-    showToast("Movement marker added");
   } else if (key === "i" && sessionMode === "concert") {
     event.preventDefault();
     runWithInputTimestamp(event, "keyboard", markIntermission);
-    showToast("Intermission marker added");
   } else if (key === "n") {
     event.preventDefault();
     runWithInputTimestamp(event, "keyboard", markNoise);
-    showToast("Noise marker added");
   }
 });
 
@@ -4465,8 +4491,6 @@ if (restoredSession && (markerLogs.concert.length || markerLogs.recording.length
 }
 if (restoredSession) scheduleSessionBackup();
 updateBrowserControllerOptions();
-const initialTheme = getSavedThemePreference() || "dark";
-setColorTheme(initialTheme, false);
 updateDisplay();
 updateDawProfileUi();
 showMidiMappings();

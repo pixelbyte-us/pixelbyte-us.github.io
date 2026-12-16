@@ -1,19 +1,22 @@
 import {
-  METERS_PER_FOOT, METERS_PER_INCH, celsiusToFahrenheit, feetAndInchesToMeters,
-  isAngleField, isValidAngle, measurementResult, metersToFeetAndInches, propagationMilliseconds, speedOfSound,
+  isAngleField, isValidAngle, measurementResult, propagationMilliseconds, speedOfSound,
 } from './acoustic-math.js';
-import { arrayCatalog, arrayTypeGroup, catalogs, methods } from './catalog.js';
+import {
+  METERS_PER_FOOT, METERS_PER_INCH, celsiusToFahrenheit, feetAndInchesToMeters,
+  metersAndCentimetersToMeters, metersToFeetAndInches, metersToMetersAndCentimeters,
+} from './measurement-units.js';
+import { arrayTypeGroup, catalogs, methods, secondaryCatalog } from './catalog.js';
 import { formatAngularCalculation } from './calculation-display.js';
 import { renderDiagram } from './diagram.js';
 import { orchestraSection, renderOrchestra } from './orchestra-view.js';
 import { makeReport } from './report.js';
 import {
-  creationAir, createSessionBackup, defaultAir, finalizeSessionAir, hasMeasurementSpace,
+  createSessionBackup, defaultAir, finalizeSessionConditions, hasMeasurementSpace,
   importSessionBackup, loadSessionMemories, localDay, MAX_MEASUREMENTS, measurementCount,
-  readSessionMemory, rememberActiveSession, saveSessionMemory, saveWorkspace, sessionFromEvent,
+  pendingAir, readSessionMemory, rememberActiveSession, renameSession, sameRecording, saveSessionMemory, saveWorkspace, sessionFromEvent,
   withSessionLock, writeSessionMemory,
 } from './session-memory.js';
-import { getLocalTemperature } from './weather.js';
+import { getLocalConditions } from './weather.js';
 
 const find = (id) => document.getElementById(id);
 let weather;
@@ -23,12 +26,13 @@ const newId = () => crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(n
   (byte) => byte.toString(16).padStart(2, '0')).join('');
 const lockSessions = (task) => withSessionLock(navigator.locks, task);
 const numberText = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4, useGrouping: false });
+const mobileDistances = matchMedia('(max-width: 700px), (pointer: coarse)');
 
 function newPoint(category) {
   return {
     id: newId(),
     category,
-    type: category === 'main' ? Object.values(catalogs.main.groups)[0][0] : '',
+    type: '',
     name: '',
     notes: '',
     measurements: {},
@@ -38,27 +42,9 @@ function newPoint(category) {
 function newSession() {
   const main = newPoint('main');
   return {
-    id: newId(), name: '', venue: '', notes: '', points: [main],
+    id: newId(), name: '', committed: false, venue: '', notes: '', points: [main],
     referenceId: main.id, selectedId: main.id,
   };
-}
-
-function restoreStandHeights(item) {
-  const readings = new Map(item.points.map(({ id }) => [id, new Set()]));
-  for (const point of item.points) {
-    for (const [mainId, measurement] of Object.entries(point.measurements)) {
-      if (!['heights', 'standAngles'].includes(measurement.method)) continue;
-      if (Number.isFinite(measurement.referenceHeight)) readings.get(mainId)?.add(measurement.referenceHeight);
-      if (Number.isFinite(measurement.pointHeight)) readings.get(point.id).add(measurement.pointHeight);
-    }
-  }
-  for (const point of item.points) {
-    const heights = readings.get(point.id);
-    // Conflicting older readings stay with their original measurements.
-    if (!Object.hasOwn(point, 'standHeight') && heights.size === 1) {
-      [point.standHeight] = heights;
-    }
-  }
 }
 
 function load() {
@@ -69,7 +55,6 @@ function load() {
     // The calculator can still run when browser storage is unavailable.
   }
   const sessions = loaded?.sessions.length ? loaded.sessions : [newSession()];
-  for (const item of sessions) restoreStandHeights(item);
   const preferences = loaded?.workspace;
   if (loaded?.unreadable) {
     const notice = find('storage-notice');
@@ -83,7 +68,7 @@ function load() {
     units: preferences?.units === 'us' ? 'us' : 'metric',
     sessionId: loaded?.activeId ?? sessions[0].id,
     sessions,
-    basic: Object.hasOwn(methods, basic.method) && basic.method !== 'source' ? basic : { method: 'direct' },
+    basic: Object.hasOwn(methods, basic.method) ? basic : { method: 'direct' },
   };
 }
 
@@ -91,8 +76,14 @@ const state = await lockSessions(load).catch(load);
 const session = () => state.sessions.find(({ id }) => id === state.sessionId) ?? state.sessions[0];
 const reference = () => session().points.find(({ id }) => id === session().referenceId);
 const selectedPoint = () => session().points.find(({ id }) => id === session().selectedId);
-const pointName = (point) => point.name.trim() || point.type || 'Untyped Array';
-const pointCatalog = (point) => point.category === 'main' ? catalogs.main : arrayCatalog;
+function pointCatalog(point) {
+  if (point.category === 'main') return catalogs.main;
+  if (point.category === 'spot' || (point.category === 'array' && Object.hasOwn(catalogs.spot.groups, arrayTypeGroup(point.type)))) {
+    return catalogs.spot;
+  }
+  return secondaryCatalog;
+}
+const pointName = (point) => point.name.trim() || point.type || pointCatalog(point).label;
 const sessionName = (item) => item.name.trim() || 'Untitled Session';
 const isUS = () => state.units === 'us';
 const liveAir = () => weather?.day === localDay(Date.now()) ? weather.air ?? defaultAir : defaultAir;
@@ -104,20 +95,20 @@ function savePreferences() {
   } catch { /* Session records have their own save and error handling. */ }
 }
 
-async function save(message = '') {
+async function save(message = '', options) {
   const current = session();
   unsaved.add(current);
   if (!Object.hasOwn(current, 'createdAt')) {
     current.createdAt = Date.now();
     current.createdDay = localDay(current.createdAt);
+    current.air = pendingAir;
     refreshWeather(true);
-    current.air = creationAir(current.createdDay, weather);
   }
   try {
     await lockSessions(() => {
       const firstSave = !current.updatedAt;
       const active = session() === current;
-      const { saved, other } = saveSessionMemory(localStorage, current, Date.now(), newId);
+      const { saved, other } = saveSessionMemory(localStorage, current, Date.now(), newId, options);
       Object.assign(current, saved);
       unsaved.delete(current);
       if (other) {
@@ -147,11 +138,12 @@ function defaultMeasurement(point) {
 function measurementFor(point) {
   const main = reference();
   const measurement = point.measurements[main.id] ?? defaultMeasurement(point);
-  if (measurement.method !== 'heights') return measurement;
+  if (!['heights', 'standAngles'].includes(measurement.method)) return measurement;
   return {
     ...measurement,
-    referenceHeight: Object.hasOwn(main, 'standHeight') ? main.standHeight : measurement.referenceHeight,
-    pointHeight: Object.hasOwn(point, 'standHeight') ? point.standHeight : measurement.pointHeight,
+    referenceHeight: main.standHeight,
+    pointHeight: measurement.method === 'heights' && Object.hasOwn(point, 'standHeight')
+      ? point.standHeight : measurement.pointHeight,
   };
 }
 
@@ -190,20 +182,18 @@ function angleText(angle) {
   return Number.isFinite(angle) ? `${angle.toFixed(1)}°` : '—';
 }
 
-function delayText(milliseconds, signed = false) {
-  if (milliseconds === null || !Number.isFinite(milliseconds)) return '—';
-  const roundedMagnitude = Math.abs(milliseconds).toFixed(2);
-  if (Number(roundedMagnitude) === 0) return '0.00';
-  const sign = milliseconds < 0 ? '−' : signed ? '+' : '';
-  return sign + roundedMagnitude;
+function delayText(milliseconds) {
+  return Number.isFinite(milliseconds) ? milliseconds.toFixed(2) : '—';
 }
 
 function setOptions(select, entries, selected) {
   select.replaceChildren(...entries.map(([value, label]) => new Option(label, value, false, value === selected)));
 }
 
-function setMethodOptions(select, active, advanced = false) {
-  const keys = advanced ? ['direct', 'heights', 'source'] : ['direct', 'heights'];
+const measurementMethods = ['direct', 'heights'];
+
+function setMethodOptions(select, active) {
+  const keys = measurementMethods;
   const options = keys.map((key) => [key, methods[key].label]);
   if (!keys.includes(active)) options.push([active, `${methods[active].label} (saved)`]);
   setOptions(select, options, active);
@@ -229,48 +219,133 @@ function numericInput(id, label, value, unit) {
   return wrapper;
 }
 
+function distancePicker(id, title, value, unit, limit, update) {
+  const wrapper = document.createElement('div');
+  wrapper.className = 'distance-picker';
+  const select = document.createElement('select');
+  select.id = id;
+  select.setAttribute('aria-label', `${title} (${unit})`);
+  const choices = Array.from({ length: limit + 1 }, (_, size) => [String(size), `${size} ${unit}`]);
+  setOptions(select, [['', unit], ...choices], '');
+  wrapper.append(select);
+  let custom;
+  if (unit !== 'in') {
+    select.add(new Option('Custom…', 'custom'));
+    const control = numericInput(`${id}-custom`, `${title}, custom value`, null, unit);
+    custom = control.querySelector('input');
+    if (unit === 'm') {
+      custom.step = '1';
+      custom.inputMode = 'numeric';
+    }
+    if (unit === 'cm') custom.max = '100';
+    control.hidden = true;
+    wrapper.append(control);
+    custom.addEventListener('input', update);
+  }
+  const read = () => select.value === 'custom' ? readNumber(custom)
+    : select.value === '' ? null : Number(select.value);
+  const selectValue = (size) => {
+    const value = size === null ? '' : String(size);
+    if (![...select.options].some((option) => option.value === value)) {
+      const exact = new Option(`${numberText.format(size)} ${unit}`, value);
+      select.add(exact, select.querySelector('[value="custom"]'));
+    }
+    select.value = value;
+    if (custom) custom.parentElement.hidden = true;
+  };
+  selectValue(value);
+  select.addEventListener('change', () => {
+    if (custom) custom.parentElement.hidden = select.value !== 'custom';
+    if (select.value === 'custom') {
+      custom.focus();
+    }
+    update();
+  });
+  return {
+    wrapper, read, selectValue,
+    ready: () => select.value !== 'custom' || custom.value !== '' && custom.validity.valid,
+  };
+}
+
+function mobileDistanceField(id, key, title, value, update) {
+  const us = isUS();
+  const isHeight = /height$/i.test(key);
+  const [majorValue, minorValue] = us ? metersToFeetAndInches(value) : metersToMetersAndCentimeters(value);
+  const group = document.createElement('div');
+  group.className = 'distance-pair';
+  const carry = us ? 12 : 100;
+  const limit = isHeight ? (us ? 30 : 10) : (us ? 150 : 50);
+  const major = distancePicker(id, title, majorValue, us ? 'ft' : 'm', limit, updateDistance);
+  const minor = distancePicker(`${id}-${us ? 'inches' : 'centimeters'}`, title, minorValue, us ? 'in' : 'cm', us ? 12 : 99, updateDistance);
+  group.append(major.wrapper, minor.wrapper);
+
+  function updateDistance() {
+    if (!major.ready() || !minor.ready()) return;
+    const whole = major.read();
+    const remainder = minor.read();
+    if (remainder === carry) {
+      major.selectValue((whole ?? 0) + 1);
+      minor.selectValue(0);
+    }
+    const combine = us ? feetAndInchesToMeters : metersAndCentimetersToMeters;
+    update(combine(whole, remainder));
+  }
+  return group;
+}
+
+function feetAndInchesField(feetControl, inchesId, title, inches, update) {
+  const group = document.createElement('div');
+  group.className = 'distance-pair';
+  const inchesControl = numericInput(inchesId, title, inches, 'in');
+  const feetInput = feetControl.querySelector('input');
+  const inchesInput = inchesControl.querySelector('input');
+  group.append(feetControl, inchesControl);
+
+  function carryInches() {
+    if (readNumber(inchesInput) === 12 && feetInput.validity.valid) {
+      feetInput.value = (readNumber(feetInput) ?? 0) + 1;
+      inchesInput.value = 0;
+    }
+  }
+
+  function updateDistance() {
+    for (const input of [feetInput, inchesInput]) input.setAttribute('aria-invalid', String(!input.validity.valid));
+    if (!feetInput.validity.valid || !inchesInput.validity.valid) return;
+    update(feetAndInchesToMeters(readNumber(feetInput), readNumber(inchesInput)));
+  }
+
+  feetInput.addEventListener('input', updateDistance);
+  inchesInput.addEventListener('input', updateDistance);
+  inchesInput.addEventListener('change', carryInches);
+  return group;
+}
+
 function renderFields(container, fields, measurement, update) {
   container.replaceChildren(...fields.map(([key, title]) => {
     const id = `${container.id}-${key}`;
     const angle = isAngleField(key);
-    const [first, second] = isUS() && !angle
-      ? metersToFeetAndInches(measurement[key] ?? null)
-      : [measurement[key]];
-    const unit = angle ? '°' : isUS() ? 'ft' : 'm';
     const field = document.createElement('div');
     field.className = 'field';
     field.dataset.field = key;
     const label = document.createElement('label');
     label.htmlFor = id;
     label.textContent = title;
+    field.append(label);
+    if (mobileDistances.matches && !angle) {
+      field.append(mobileDistanceField(id, key, title, measurement[key] ?? null, (value) => update(key, value)));
+      return field;
+    }
+    const [first, second] = isUS() && !angle
+      ? metersToFeetAndInches(measurement[key] ?? null)
+      : [measurement[key]];
+    const unit = angle ? '°' : isUS() ? 'ft' : 'm';
     const firstControl = numericInput(id, title, first, unit);
     const firstInput = firstControl.querySelector('input');
-    field.append(label);
     if (angle && Number.isFinite(first) && !isValidAngle(key, first)) {
       firstInput.setAttribute('aria-invalid', 'true');
     }
     if (second !== undefined) {
-      const group = document.createElement('div');
-      group.className = 'us-distance';
-      const secondControl = numericInput(`${id}-inches`, title, second, 'in');
-      const secondInput = secondControl.querySelector('input');
-      group.append(firstControl, secondControl);
-      group.addEventListener('input', () => {
-        for (const input of [firstInput, secondInput]) {
-          input.setAttribute('aria-invalid', String(!input.validity.valid));
-        }
-        const distance = firstInput.validity.valid && secondInput.validity.valid
-          ? feetAndInchesToMeters(readNumber(firstInput), readNumber(secondInput))
-          : null;
-        if (firstInput.validity.valid && secondInput.validity.valid) update(key, distance);
-      });
-      secondInput.addEventListener('change', () => {
-        if (readNumber(secondInput) === 12 && firstInput.validity.valid) {
-          firstInput.value = (readNumber(firstInput) ?? 0) + 1;
-          secondInput.value = 0;
-        }
-      });
-      field.append(group);
+      field.append(feetAndInchesField(firstControl, `${id}-inches`, title, second, (value) => update(key, value)));
     } else {
       firstInput.addEventListener('input', () => {
         const value = readNumber(firstInput);
@@ -289,6 +364,11 @@ function readNumber(input) {
   return input.validity.valid && Number.isFinite(value) ? value : null;
 }
 
+mobileDistances.addEventListener('change', () => {
+  if (state.mode === 'basic') renderBasic();
+  else renderPointEditor();
+});
+
 function renderBasic() {
   const method = methods[state.basic.method];
   setMethodOptions(find('basic-method'), state.basic.method);
@@ -306,14 +386,14 @@ function pointReading(point) {
   const { solution, delay } = measurementResult(measurement, speedOfSound(sessionAir().celsius));
   if (!solution) return {};
   return {
-    delay: delay === null ? null : `${delayText(delay, measurement.method === 'source')} ms`,
+    delay: delay === null ? null : `${delayText(delay)} ms`,
     distance: Number.isFinite(solution.path) ? distanceText(solution.path) : null,
   };
 }
 
 function renderStage() {
   const current = session();
-  const points = current.points.filter((point) => point.type).map((point) => ({
+  const points = current.points.filter((point) => point.type || point.category === 'main').map((point) => ({
     id: point.id, name: pointName(point), section: orchestraSection(point), ...pointReading(point),
   }));
   const activeSection = stageSelection?.sessionId === current.id
@@ -343,26 +423,73 @@ function renderPointList() {
     value.textContent = reading.delay ?? reading.distance ?? '—';
     caption.append(name, category);
     button.append(caption, value);
-    return button;
+    const row = document.createElement('div');
+    row.className = 'point-list-item';
+    row.append(button);
+    if (point.id !== session().referenceId) {
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'point-delete';
+      remove.dataset.removePoint = point.id;
+      remove.textContent = '×';
+      remove.title = 'Delete Point';
+      remove.setAttribute('aria-label', `Delete ${pointName(point)}`);
+      row.append(remove);
+    }
+    return row;
   });
   find('point-list').replaceChildren(...items);
 }
 
 function renderReferenceOptions() {
   const current = session();
-  setOptions(find('reference'), current.points
-    .filter(({ category }) => category === 'main')
-    .map((point) => [point.id, pointName(point)]), current.referenceId);
+  const mains = current.points.filter(({ category }) => category === 'main');
+  const main = reference();
+  find('reference-field').hidden = mains.length < 2;
+  setOptions(find('reference'), mains.map((point) => [point.id, pointName(point)]), current.referenceId);
+  setTechniqueOptions(find('main-technique'), catalogs.main, main.type, 'Select a technique');
+  renderFields(find('main-height'), [['standHeight', 'Main System Stand Height']], main, (_key, value) => {
+    main.standHeight = value;
+    save();
+    renderPointList();
+    renderResults();
+  });
 }
 
 function renderSessionOptions() {
-  const name = sessionName(session());
-  find('session-summary').textContent = name;
-  find('session-toggle').setAttribute('aria-label', `Session settings for ${name}`);
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-  const choices = [...state.sessions].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
-    .map((item) => [item.id, item.createdAt ? `${sessionName(item)} · ${date.format(item.createdAt)}` : sessionName(item)]);
+  const sessions = [...state.sessions].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  const dateStamp = (item) => item.updatedAt ? ` · ${date.format(item.createdAt ?? item.updatedAt)}` : '';
+  const choices = sessions.map((item) => [item.id, sessionName(item) + dateStamp(item)]);
   setOptions(find('session-select'), choices, session().id);
+  const counts = new Map();
+  find('saved-session-names').replaceChildren(...sessions.filter((item) => item.updatedAt).map((item) => {
+    const stamp = dateStamp(item);
+    const base = sessionName(item).slice(0, 90 - stamp.length) + stamp;
+    const count = (counts.get(base) ?? 0) + 1;
+    counts.set(base, count);
+    const option = new Option(base + (count > 1 ? ` (${count})` : ''));
+    option.dataset.id = item.id;
+    return option;
+  }));
+}
+
+function setTechniqueOptions(select, catalog, type, placeholder) {
+  const empty = new Option(placeholder, '', !type, !type);
+  empty.disabled = true;
+  const groups = Object.entries(catalog.groups).map(([groupLabel, entries]) => {
+    const group = document.createElement('optgroup');
+    group.label = groupLabel;
+    group.append(...entries.map((entry) => new Option(entry, entry, false, entry === type)));
+    return group;
+  });
+  select.replaceChildren(empty, ...groups);
+  if (type && ![...select.options].some((option) => option.value === type)) {
+    const savedType = new Option(type, type, true, true);
+    savedType.disabled = true;
+    empty.after(savedType);
+  }
+  select.value = type;
 }
 
 function renderPointEditor() {
@@ -374,41 +501,23 @@ function renderPointEditor() {
     : `${catalog.label} · Measured against ${pointName(reference())}`;
   find('point-name').value = point.name;
   find('point-notes').value = point.notes;
-  find('remove-point').hidden = isReference;
   const hasSpace = !isReference && hasMeasurementSpace(session(), point);
   find('point-measurement').hidden = isReference || !point.type || !hasSpace;
   find('clear-measurement').hidden = !Object.hasOwn(point.measurements, session().referenceId);
-  const typeSelect = find('point-type');
-  typeSelect.replaceChildren(...Object.entries(catalog.groups).map(([groupLabel, entries]) => {
-    const group = document.createElement('optgroup');
-    group.label = groupLabel;
-    group.append(...entries.map((entry) => new Option(entry, entry, false, entry === point.type)));
-    return group;
-  }));
-  if (typeSelect.value !== point.type) {
-    const savedType = new Option(point.type || 'Select a technique or instrument', point.type, false, true);
-    savedType.disabled = true;
-    typeSelect.prepend(savedType);
-  }
-  const mainHeight = find('main-height');
-  mainHeight.hidden = !isReference;
-  if (isReference) {
-    renderFields(mainHeight, [['standHeight', 'Main System Stand Height']], point, (key, value) => {
-      point[key] = value;
-      save();
-      renderPointList();
-      renderResults();
-    });
-    return;
-  }
+  find('point-type-field').hidden = isReference;
+  const spot = catalog === catalogs.spot;
+  find('point-type-label').textContent = spot ? 'Instrument' : 'Array Technique';
+  if (!isReference) setTechniqueOptions(find('point-type'), catalog, point.type, spot ? 'Select an instrument' : 'Select a technique');
   if (!point.type || !hasSpace) return;
   const measurement = measurementFor(point);
   const method = methods[measurement.method];
-  setMethodOptions(find('point-method'), measurement.method, true);
-  find('point-help').textContent = method.help ?? '';
-  renderFields(find('point-fields'), method.fields, measurement, (key, value) => {
-    if (measurement.method === 'heights' && key === 'referenceHeight') reference().standHeight = value;
-    else if (measurement.method === 'heights' && key === 'pointHeight') point.standHeight = value;
+  setMethodOptions(find('point-method'), measurement.method);
+  find('point-help').textContent = measurement.method === 'heights'
+    ? 'Measure base to base and enter the point’s stand height from the same floor level.'
+    : method.help ?? '';
+  const fields = method.fields.filter(([key]) => key !== 'referenceHeight');
+  renderFields(find('point-fields'), fields, measurement, (key, value) => {
+    if (measurement.method === 'heights' && key === 'pointHeight') point.standHeight = value;
     else editMeasurement(point)[key] = value;
     save();
     renderPointList();
@@ -427,27 +536,22 @@ function renderAdvanced() {
   renderPointEditor();
 }
 
-function alignmentNote(delay) {
-  if (delay === null) return 'Enter both paths to compare arrival times.';
-  if (delay === 0) return 'The two paths have the same arrival time.';
-  return delay > 0 ? 'Delay the point mic by this amount.' : 'Delay the main system by this magnitude.';
-}
-
 function renderAngularCalculation(solution, speed) {
-  find('angular-calculation').hidden = !solution;
+  const calculation = find('angular-calculation');
+  calculation.hidden = !solution;
   find('angular-comparison').hidden = !solution;
   if (!solution) return;
   const { horizontal, extraDistance } = solution;
   const extraDelay = propagationMilliseconds(extraDistance, speed);
   find('base-distance-value').textContent = distanceText(horizontal);
   find('extra-distance-value').textContent = extraDistanceText(extraDistance);
-  find('extra-delay-value').textContent = extraDelay === 0
+  find('extra-delay-value').textContent = extraDelay === null || extraDelay === 0
     ? ''
     : extraDelay < 0.001 ? '(< 0.001 ms)' : `(+${extraDelay.toFixed(3)} ms)`;
-  const equations = formatAngularCalculation(solution, speed, state.units);
-  find('math-height').textContent = equations.height;
-  find('math-distance').textContent = equations.distance;
-  find('math-delay').textContent = equations.delay;
+  const readings = formatAngularCalculation(solution, speed, state.units);
+  for (const field of calculation.querySelectorAll('[data-calculation]')) {
+    field.textContent = readings[field.dataset.calculation];
+  }
 }
 
 function renderResults() {
@@ -459,17 +563,13 @@ function renderResults() {
   const air = basic ? liveAir() : sessionAir();
   const speed = speedOfSound(air.celsius);
   const { solution, delay, issue } = measurementResult(measurement, speed);
-  const signed = method === 'source';
-  find('result-title').textContent = signed ? 'Alignment Delay' : 'Travel Time to Main System';
-  find('delay').textContent = delayText(delay, signed);
+  const readout = find('delay');
+  readout.textContent = delayText(delay);
+  readout.toggleAttribute('data-calculated', Number.isFinite(delay));
   find('result-metrics').hidden = !solution || method === 'direct';
-  find('path-label').textContent = signed ? 'Source to Main System' : 'Distance to Main System';
-  const pathText = distanceText(signed ? solution?.referencePath : solution?.path);
+  const pathText = distanceText(solution?.path);
   const sameRoundedDistance = solution?.extraDistance > 0 && pathText === distanceText(solution.horizontal);
   find('path-value').textContent = sameRoundedDistance ? `≈ ${pathText}` : pathText;
-  find('second-metric').hidden = !signed;
-  find('angle-label').textContent = 'Source to Point';
-  find('angle-value').textContent = distanceText(solution?.pointPath);
   const conditions = find('conditions');
   let source = 'Default air';
   if (air.source === 'location') source = basic || !session().air ? 'Local outdoor air' : 'Saved outdoor air';
@@ -487,11 +587,12 @@ function renderResults() {
   }
   if (isReference) find('result-note').textContent = 'Select a second point to see its delay relative to this main system.';
   else if (!basic && !point.type) find('result-note').textContent = 'Select a technique or instrument to begin measuring.';
-  else if (signed) find('result-note').textContent = alignmentNote(delay);
-  else if (!solution) find('result-note').textContent = issue ?? '';
+  else if (!basic && ['heights', 'standAngles'].includes(method) && !Number.isFinite(measurement.referenceHeight)) {
+    find('result-note').textContent = 'Enter the Main System Stand Height under Microphone Points.';
+  } else if (!solution) find('result-note').textContent = issue ?? '';
   else find('result-note').textContent = '';
   find('geometry-panel').hidden = !solution;
-  renderDiagram(find('diagram'), find('legend'), method, solution, distanceText);
+  renderDiagram(find('diagram'), method, solution, distanceText);
   renderAngularCalculation(method === 'heights' ? solution : null, speed);
   find('orchestra-panel').hidden = basic;
   if (!basic) {
@@ -499,11 +600,12 @@ function renderResults() {
     find('measurement-count').textContent = count >= MAX_MEASUREMENTS
       ? `${count} of ${MAX_MEASUREMENTS} measurements used. Clear a measurement or start a new session to add more.`
       : `${count} of ${MAX_MEASUREMENTS} measurements used`;
-    document.querySelector('[data-add="array"]').disabled = count >= MAX_MEASUREMENTS;
+    for (const button of document.querySelectorAll('[data-add]')) button.disabled = count >= MAX_MEASUREMENTS;
     const gettingWeather = session().air?.source === 'pending';
     find('download-pdf').disabled = gettingWeather;
     find('share-pdf').disabled = gettingWeather;
-    find('pdf-pending').hidden = !gettingWeather;
+    find('export-session').disabled = gettingWeather;
+    find('export-pending').hidden = !gettingWeather;
     renderStage();
   }
 }
@@ -516,8 +618,12 @@ function render() {
   const basic = state.mode === 'basic';
   find('basic-workspace').hidden = !basic;
   find('advanced-workspace').hidden = basic;
-  if (basic) renderBasic();
-  else renderAdvanced();
+  if (basic) {
+    renderBasic();
+  } else {
+    renderAdvanced();
+    if (!session().updatedAt && !unsaved.has(session())) void save();
+  }
   renderResults();
 }
 
@@ -538,15 +644,43 @@ find('basic-method').addEventListener('change', (event) => {
   renderResults();
 });
 
-find('session-select').addEventListener('change', async (event) => {
-  const targetId = event.target.value;
+async function chooseSession(targetId) {
   if (unsaved.has(session()) && !await save()) {
-    event.target.value = state.sessionId;
+    find('session-select').value = state.sessionId;
+    find('session-name').value = session().name;
     return;
   }
   state.sessionId = targetId;
   try { rememberActiveSession(localStorage, state.sessionId); } catch { /* The newest record is the fallback. */ }
   render();
+}
+
+find('session-select').addEventListener('change', (event) => chooseSession(event.target.value));
+
+find('session-name').addEventListener('input', (event) => {
+  const name = event.target.value;
+  const saved = [...find('saved-session-names').options].find((option) => option.value === name);
+  if (saved) {
+    void chooseSession(saved.dataset.id);
+    return;
+  }
+  const current = session();
+  const renamed = renameSession(current, name, newId);
+  if (renamed.id !== current.id) {
+    state.sessions.push(renamed);
+    state.sessionId = renamed.id;
+  } else {
+    current.name = name;
+  }
+  renderSessionOptions();
+  void save();
+});
+
+find('session-name').addEventListener('change', (event) => {
+  const current = session();
+  if (current.name !== event.target.value || !current.name.trim() || current.committed !== false) return;
+  current.committed = true;
+  void save();
 });
 
 find('session-toggle').addEventListener('click', (event) => {
@@ -555,30 +689,64 @@ find('session-toggle').addEventListener('click', (event) => {
   event.currentTarget.setAttribute('aria-expanded', String(!settings.hidden));
 });
 
-find('new-session').addEventListener('click', async () => {
-  if (unsaved.has(session()) && !await save()) return;
-  const previous = session();
-  const next = newSession();
-  if (!previous.updatedAt) state.sessions = state.sessions.filter((item) => item !== previous);
-  state.sessions.push(next);
-  state.sessionId = next.id;
-  save('New session saved on this device.');
-  render();
-  find('session-name').focus();
+find('new-session').addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const previous = session();
+    if ((!previous.updatedAt || unsaved.has(previous)) && !await save()) return;
+    if (session() !== previous) return;
+    const next = newSession();
+    state.sessions.push(next);
+    state.sessionId = next.id;
+    const saving = save('New session saved on this device.');
+    render();
+    find('session-name').focus();
+    await saving;
+  } finally {
+    button.disabled = false;
+  }
 });
 
-find('save-session').addEventListener('click', async () => {
-  if (await save('Session saved on this device.')) renderSessionOptions();
-  renderResults();
+find('reset-session').addEventListener('click', async (event) => {
+  const current = session();
+  if (!window.confirm(`Reset ${sessionName(current)}? This clears its name, notes, points, and measurements.`)) return;
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    if (unsaved.has(current) && !await save()) return;
+    if (session() !== current) return;
+    const index = state.sessions.indexOf(current);
+    const previousStage = stageSelection;
+    const blank = { ...newSession(), id: current.id, updatedAt: current.updatedAt };
+    state.sessions[index] = blank;
+    stageSelection = undefined;
+    if (!await save('Session reset.', { keepSavedConditions: false })) {
+      state.sessions[index] = current;
+      stageSelection = previousStage;
+      unsaved.delete(blank);
+    }
+    render();
+  } finally {
+    button.disabled = false;
+  }
 });
 
-for (const [id, key] of [['session-name', 'name'], ['venue', 'venue'], ['session-notes', 'notes']]) {
+for (const [id, key] of [['venue', 'venue'], ['session-notes', 'notes']]) {
   find(id).addEventListener('input', (event) => {
     session()[key] = event.target.value;
-    if (key === 'name') renderSessionOptions();
     save();
   });
 }
+
+find('main-technique').addEventListener('change', (event) => {
+  reference().type = event.target.value;
+  save();
+  renderReferenceOptions();
+  renderPointList();
+  renderPointEditor();
+  renderResults();
+});
 
 find('reference').addEventListener('change', (event) => {
   const current = session();
@@ -587,6 +755,7 @@ find('reference').addEventListener('change', (event) => {
   if (current.selectedId === current.referenceId) current.selectedId = priorReference;
   stageSelection = undefined;
   save();
+  renderReferenceOptions();
   renderPointList();
   renderPointEditor();
   renderResults();
@@ -602,6 +771,11 @@ function choosePoint(id) {
 }
 
 find('point-list').addEventListener('click', (event) => {
+  const removeId = event.target.closest('[data-remove-point]')?.dataset.removePoint;
+  if (removeId) {
+    deletePoint(removeId);
+    return;
+  }
   const id = event.target.closest('[data-point]')?.dataset.point;
   if (id) choosePoint(id);
 });
@@ -632,19 +806,24 @@ document.querySelectorAll('[data-add]').forEach((button) => {
     save();
     renderReferenceOptions();
     renderPointList();
+    const list = find('point-list');
+    list.scrollTop = list.scrollHeight;
     renderPointEditor();
     renderResults();
     find('point-type').focus();
   });
 });
 
-find('remove-point').addEventListener('click', () => {
+function deletePoint(id) {
   const current = session();
-  const point = selectedPoint();
-  if (point.id === current.referenceId || !window.confirm(`Remove ${pointName(point)} and its measurements?`)) return;
+  const point = current.points.find((item) => item.id === id);
+  if (!point || id === current.referenceId) return;
+  const hasData = point.name.trim() || point.notes.trim() || Number.isFinite(point.standHeight)
+    || Object.keys(point.measurements).length || current.points.some((item) => Object.hasOwn(item.measurements, id));
+  if (hasData && !window.confirm(`Delete ${pointName(point)} and its measurements?`)) return;
   current.points = current.points.filter(({ id }) => id !== point.id);
   for (const item of current.points) delete item.measurements[point.id];
-  current.selectedId = current.referenceId;
+  if (current.selectedId === id) current.selectedId = current.referenceId;
   stageSelection = undefined;
   save();
   renderReferenceOptions();
@@ -652,10 +831,10 @@ find('remove-point').addEventListener('click', () => {
   renderPointEditor();
   renderResults();
   find('point-list').querySelector('[aria-pressed="true"]')?.focus();
-});
+}
 
 for (const [id, key] of [['point-type', 'type'], ['point-name', 'name'], ['point-notes', 'notes']]) {
-  find(id).addEventListener('input', (event) => {
+  find(id).addEventListener(key === 'type' ? 'change' : 'input', (event) => {
     selectedPoint()[key] = event.target.value;
     if (key === 'type') {
       stageSelection = undefined;
@@ -672,7 +851,7 @@ for (const [id, key] of [['point-type', 'type'], ['point-name', 'name'], ['point
 
 find('point-method').addEventListener('change', (event) => {
   const point = selectedPoint();
-  if (!hasMeasurementSpace(session(), point)) return;
+  if (!measurementMethods.includes(event.target.value) || !hasMeasurementSpace(session(), point)) return;
   const existing = point.measurements[session().referenceId];
   if (existing) existing.method = event.target.value;
   else if (defaultMeasurement(point).method !== event.target.value) editMeasurement(point).method = event.target.value;
@@ -691,40 +870,39 @@ find('clear-measurement').addEventListener('click', () => {
 });
 
 function refreshWeather(renew = false) {
-  const now = Date.now();
-  const day = localDay(now);
-  if (weather?.day === day && (renew !== true || !weather.settled || now - weather.startedAt < 30 * 60000)) return;
-  const request = { day, startedAt: now, settled: false, air: null };
+  const day = localDay(Date.now());
+  if (weather?.day === day && (renew !== true || !weather.settled)) return;
+  const request = { day, settled: false, air: null };
   weather = request;
-  void getLocalTemperature().then((reading) => lockSessions(() => {
+  void getLocalConditions().then((conditions) => lockSessions(() => {
+    const reading = conditions?.air;
     request.air = reading && localDay(reading.measuredAt) === day ? reading : null;
     request.settled = true;
     for (const item of state.sessions) {
       if (item.air?.source !== 'pending') continue;
       const captureDay = item.createdDay;
       if (captureDay > day || (captureDay !== day && weather !== request)) continue;
-      const capture = captureDay === day ? request.air : null;
-      const next = finalizeSessionAir(item, captureDay, capture);
+      const capture = captureDay === day ? conditions : null;
+      let updated = finalizeSessionConditions(item, captureDay, capture);
       try {
         const stored = readSessionMemory(localStorage, item.id);
-        if (stored) {
-          const updated = finalizeSessionAir(stored, captureDay, capture);
-          if (updated !== stored) writeSessionMemory(localStorage, updated);
-          item.air = updated.air;
-        } else {
-          item.air = next.air;
+        if (stored && sameRecording(item, stored)) {
+          const finalized = finalizeSessionConditions(stored, captureDay, capture);
+          if (finalized !== stored) writeSessionMemory(localStorage, finalized);
+          updated = finalized;
         }
       } catch {
-        item.air = next.air;
         unsaved.add(item);
-        if (item.id === state.sessionId) find('save-status').textContent = 'Could not save the session temperature. Changes are in memory.';
+        if (item.id === state.sessionId) find('save-status').textContent = 'Could not save recording conditions. Changes are in memory.';
       }
+      item.air = updated.air;
+      item.location = updated.location;
     }
     if (state.mode === 'advanced') renderPointList();
     renderResults();
   })).catch(() => {
     request.settled = true;
-    for (const item of state.sessions) Object.assign(item, finalizeSessionAir(item, day, null));
+    for (const item of state.sessions) Object.assign(item, finalizeSessionConditions(item, day, null));
     renderResults();
   });
 }
@@ -736,14 +914,14 @@ window.addEventListener('storage', (event) => {
   if (saved.id === state.sessionId) {
     const current = session();
     // Keep this tab's edits. The next save preserves a competing revision separately.
-    if (current.air?.source === 'pending' && saved.air?.source !== 'pending') {
+    if (sameRecording(current, saved) && current.air?.source === 'pending' && saved.air?.source !== 'pending') {
       current.air = saved.air;
+      current.location = saved.location;
       if (state.mode === 'advanced') renderPointList();
       renderResults();
     }
     return;
   }
-  restoreStandHeights(saved);
   if (index < 0) state.sessions.push(saved);
   else if (saved.updatedAt >= state.sessions[index].updatedAt) state.sessions[index] = saved;
   renderSessionOptions();
@@ -764,33 +942,36 @@ function sessionReport() {
   const preciseDistance = isUS()
     ? (meters) => `${precision.format(meters / METERS_PER_FOOT)} ft`
     : (meters) => `${precision.format(meters)} m`;
+  const coordinate = (value, positive, negative) => `${Math.abs(value).toFixed(2)}° ${value < 0 ? negative : positive}`;
+  const { location } = current;
   return makeReport({
     name: sessionName(current),
     venue: current.venue,
+    location: location ? `${coordinate(location.latitude, 'N', 'S')}, ${coordinate(location.longitude, 'E', 'W')}` : '',
+    recordedDay: current.createdDay ?? (Number.isFinite(current.createdAt) ? localDay(current.createdAt) : ''),
     notes: current.notes,
     reference: pointName(reference()),
     temperature: temperatureText(air),
-    airSource: current.createdDay ? `${source} · ${current.createdDay}` : source,
+    airSource: source,
     speed: isUS() ? `${(speed / METERS_PER_FOOT).toFixed(3)} ft/s` : `${speed.toFixed(3)} m/s`,
     points: current.points.filter((point) =>
-      point.type && (point.id === current.referenceId || Object.hasOwn(point.measurements, current.referenceId))
+      point.id === current.referenceId || (point.type && Object.hasOwn(point.measurements, current.referenceId))
     ).map((point) => {
       const isReference = point.id === current.referenceId;
       const measurement = measurementFor(point);
       const { solution, delay } = measurementResult(isReference ? null : measurement, speed);
       const inputs = methods[measurement.method].fields
-        .filter(([key]) => Number.isFinite(measurement[key]))
+        .filter(([key]) => key !== 'referenceHeight' && Number.isFinite(measurement[key]))
         .map(([key, label]) => `${label}: ${isAngleField(key) ? angleText(measurement[key]) : preciseDistance(measurement[key])}`);
       if (solution && ['angle', 'heights', 'standAngles'].includes(measurement.method)) inputs.push(`Travel Path: ${preciseDistance(solution.path)}`);
       return {
         name: pointName(point),
-        type: `${pointCatalog(point).label} / ${point.type}`,
+        type: point.type ? `${pointCatalog(point).label} / ${point.type}` : pointCatalog(point).label,
         method: isReference ? 'Reference Main System' : methods[measurement.method].label,
         inputs: isReference && Number.isFinite(point.standHeight)
           ? [`Main System Stand Height: ${preciseDistance(point.standHeight)}`]
           : isReference ? [] : inputs,
-        result: isReference ? 'Reference' : delay === null ? 'Pending' : `${delayText(delay, measurement.method === 'source')} ms`,
-        interpretation: delay !== null && measurement.method === 'source' ? alignmentNote(delay) : '',
+        result: isReference ? 'Reference' : delay === null ? 'Pending' : `${delayText(delay)} ms`,
         notes: point.notes,
       };
     }),
