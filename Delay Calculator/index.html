@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#141517">
+  <title>Recording Delay Calculator</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <h1 class="brand">
+        <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
+        <span>Recording Delay Calculator</span>
+      </h1>
+      <div class="segmented mode-switch" role="group" aria-label="Calculator mode">
+        <button type="button" data-mode="basic" aria-pressed="true">Basic</button>
+        <button type="button" data-mode="advanced" aria-pressed="false">Advanced</button>
+      </div>
+      <div class="segmented units-switch" role="group" aria-label="Measurement units">
+        <button type="button" data-units="metric" aria-pressed="true">Metric</button>
+        <button type="button" data-units="us" aria-pressed="false" aria-label="Feet and inches">ft/in</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <p class="help storage-notice" id="storage-notice" role="status" hidden></p>
+    <div class="workspace">
+      <div class="work-column">
+        <section class="panel" id="basic-workspace" aria-labelledby="measurement-title">
+          <div class="panel-body">
+            <label class="field" for="basic-method"><span id="measurement-title">Measurement Method</span>
+              <select id="basic-method"></select>
+            </label>
+            <div id="basic-fields" class="measure-fields"></div>
+            <p class="help" id="basic-help"></p>
+          </div>
+        </section>
+
+        <div id="advanced-workspace" hidden>
+          <section class="panel" aria-labelledby="session-title">
+            <header class="panel-header action-header session-bar">
+              <h2 id="session-title">
+                <button type="button" id="session-toggle" aria-expanded="false" aria-controls="session-settings">
+                  <span id="session-summary">Untitled Session</span>
+                </button>
+              </h2>
+              <details id="share-menu" class="share-menu">
+                <summary class="button primary">Share</summary>
+                <div class="share-options">
+                  <button type="button" id="download-pdf">Download PDF</button>
+                  <button type="button" id="share-pdf" hidden>Share PDF…</button>
+                  <button type="button" id="export-session">Download Session Backup</button>
+                  <p class="help" id="pdf-pending" hidden>PDF available when temperature is saved.</p>
+                </div>
+              </details>
+            </header>
+            <p id="save-status" class="help session-status" role="status"></p>
+            <div class="panel-body" id="session-settings" hidden>
+              <div class="session-actions">
+                <label class="field" for="session-select">Saved Sessions<select id="session-select"></select></label>
+                <button type="button" id="new-session">New Session</button>
+              </div>
+              <div class="session-fields">
+                <label class="field" for="session-name">Session Name<input id="session-name" maxlength="100" placeholder="Untitled Session"></label>
+                <label class="field" for="venue">Venue<input id="venue" maxlength="100" placeholder="Concert hall or studio"></label>
+              </div>
+              <label class="field" for="session-notes">Session Notes<textarea id="session-notes" rows="2" maxlength="1000" placeholder="Optional"></textarea></label>
+              <button type="button" id="save-session">Save Session</button>
+              <button type="button" id="import-session">Restore Session Backup</button>
+              <input type="file" id="session-backup-file" accept=".json,application/json" hidden>
+            </div>
+          </section>
+
+          <section class="panel" aria-labelledby="points-title">
+            <header class="panel-header action-header">
+              <h2 id="points-title">Microphone Points</h2>
+              <a class="stage-link" href="#orchestra-panel">Orchestra View</a>
+            </header>
+            <div class="panel-body">
+              <label class="field" for="reference">Reference Main System<select id="reference"></select></label>
+              <div id="point-list" class="point-list" aria-label="Session microphone points"></div>
+              <p class="help" id="measurement-count"></p>
+              <div class="point-actions" aria-label="Add microphone point">
+                <button type="button" data-add="main"><span aria-hidden="true">+</span> Add Main System</button>
+                <button type="button" data-add="array"><span aria-hidden="true">+</span> Add Array</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel" id="point-editor" aria-labelledby="editor-title">
+            <header class="panel-header">
+              <h2 id="editor-title">Point Details</h2><p id="point-category"></p>
+            </header>
+            <div class="panel-body">
+              <label class="field" for="point-type">Microphone or Array<select id="point-type"></select></label>
+              <div class="measure-fields" id="main-height" hidden></div>
+              <div id="point-measurement">
+                <label class="field" for="point-method">Measurement Method<select id="point-method"></select></label>
+                <div id="point-fields" class="measure-fields"></div>
+                <p class="help" id="point-help"></p>
+              </div>
+              <details class="point-extra">
+                <summary>Point Options</summary>
+                <div class="point-extra-fields">
+                  <label class="field" for="point-name">Point Label<input id="point-name" maxlength="100"></label>
+                  <label class="field" for="point-notes">Point Notes<textarea id="point-notes" rows="2" maxlength="600"></textarea></label>
+                  <button type="button" id="clear-measurement" hidden>Clear Measurement</button>
+                  <button type="button" id="remove-point" class="danger">Remove Point</button>
+                </div>
+              </details>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <aside class="results-column" aria-label="Live calculation">
+        <section class="panel result" aria-labelledby="result-title">
+          <div class="result-main">
+            <h2 id="result-title">Travel Time to Main System</h2>
+            <div class="delay-readout"><output id="delay">—</output><span>ms</span></div>
+            <p id="result-note" class="help"></p>
+          </div>
+          <dl class="metrics" id="result-metrics" hidden>
+            <div><dt id="path-label">Distance to Main System</dt><dd id="path-value">—</dd></div>
+            <div id="second-metric" hidden><dt id="angle-label"></dt><dd id="angle-value">—</dd></div>
+          </dl>
+          <dl class="metrics angular-comparison" id="angular-comparison" hidden>
+            <div><dt>Base-to-Base Distance</dt><dd id="base-distance-value"></dd></div>
+            <div>
+              <dt>Added by Height Difference</dt>
+              <dd><span id="extra-distance-value"></span> <span class="help" id="extra-delay-value"></span></dd>
+            </div>
+          </dl>
+          <p class="conditions help" id="conditions" role="status"></p>
+        </section>
+
+        <section class="panel geometry" id="geometry-panel" aria-labelledby="geometry-title" hidden>
+          <h2 class="visually-hidden" id="geometry-title">Path Geometry</h2>
+          <div class="plot">
+            <svg id="diagram" viewBox="0 0 520 258" role="img" aria-label="Live acoustic path diagram"></svg>
+          </div>
+          <div class="legend" id="legend"></div>
+          <section class="angular-calculation" id="angular-calculation" aria-labelledby="calculation-title" hidden>
+            <h3 id="calculation-title">Calculation</h3>
+            <dl class="equations">
+              <div class="height-equation">
+                <dt>Height Difference</dt>
+                <dd>
+                  <span id="math-height"></span>
+                  <img class="calculation-logo" src="db-labs-logo.png" alt="dB Labs" width="82" height="16">
+                </dd>
+              </div>
+              <div><dt>Distance to Main System</dt><dd id="math-distance"></dd></div>
+              <div><dt>Delay</dt><dd id="math-delay"></dd></div>
+            </dl>
+          </section>
+        </section>
+
+        <section class="panel orchestra-panel" id="orchestra-panel" aria-labelledby="orchestra-title" hidden>
+          <header class="panel-header">
+            <h2 id="orchestra-title">Orchestra View</h2>
+            <p>Typical seating from the audience. Select a section to view its measurements.</p>
+          </header>
+          <div class="orchestra-plot" id="orchestra-stage" role="group" aria-label="Orchestra sections"></div>
+          <div class="orchestra-readings" id="orchestra-readings" role="region" aria-label="Measurements in selected section" hidden></div>
+        </section>
+      </aside>
+    </div>
+  </main>
+  <footer class="shell app-footer">
+    <img src="db-labs-logo.png" alt="dB Labs" width="96" height="19">
+  </footer>
+</body>
+</html>
