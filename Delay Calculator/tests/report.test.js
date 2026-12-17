@@ -12,8 +12,8 @@ test('a 100-point Latin report is compact, paginated and uses text objects', asy
   try {
     const report = makeReport({
       name: 'Répertoire', venue: 'Concert Hall', reference: 'Decca Tree',
-      location: '35.00° N, 111.00° W', recordedDay: '2025-04-12',
-      temperature: '20 °C', speed: '343.231978 m/s', airSource: 'Default',
+      recordedDay: '2025-04-12',
+      temperature: '20 °C', speed: '343.232 m/s',
       notes: '',
       points: Array.from({ length: 100 }, (_, index) => ({
         name: `Spot ${index + 1}`, type: 'Array / Cello', method: 'Direct / Laser',
@@ -25,7 +25,7 @@ test('a 100-point Latin report is compact, paginated and uses text objects', asy
     assert.ok(pageCount > 1 && pageCount <= 10);
     assert.match(data, /<52e9706572746f697265> Tj/);
     assert.match(data, /<53706f7420313030> Tj/);
-    for (const value of ['Recorded 2025-04-12', 'Concert Hall · 35.00° N, 111.00° W']) {
+    for (const value of ['Recorded 2025-04-12', 'Concert Hall']) {
       assert.ok(data.includes(`<${Buffer.from(value, 'latin1').toString('hex')}> Tj`));
     }
     assert.doesNotMatch(data, /\/Subtype \/Image/);

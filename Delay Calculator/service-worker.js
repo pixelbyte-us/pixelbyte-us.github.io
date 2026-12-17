@@ -1,9 +1,9 @@
 const base = new URL('./', self.location.href);
-const cacheName = `recording-delay:${base.pathname}:15`;
+const cacheName = `recording-delay:${base.pathname}:19`;
 const assets = [
   'index.html', 'style.css', 'db-labs-logo.png', 'app.js', 'acoustic-math.js',
   'measurement-units.js', 'calculation-display.js', 'catalog.js', 'diagram.js', 'orchestra-view.js',
-  'report.js', 'session-memory.js', 'weather.js',
+  'report.js', 'session-memory.js', 'manual.html', '../calculator-dev.js', '../calculator-dev.css',
 ].map((path) => new URL(path, base).href);
 const assetURLs = new Set(assets);
 

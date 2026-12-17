@@ -76,8 +76,12 @@ export function drawHang(canvas, { anchorHeight, capsuleHeight, horizontal, micO
   }
   line([[anchorX, anchorY], [micX, endY]], { color: blue, width: 3, dash: solution ? [] : [5, 5] });
   dot(anchorX, anchorY, blue, 5);
-  if (micBody) line([[micX, endY], [micX, capsuleY]], { color: amber, width: 8 });
-  dot(micX, capsuleY, amber);
+  if (micBody) {
+    line([[micX, endY], [micX, capsuleY]], { color: '#778795', width: 8 });
+    line([[micX, endY - 5], [micX + 5, endY], [micX, endY + 5], [micX - 5, endY], [micX, endY - 5]], { color: blue, width: 2 });
+  }
+  dot(micX, capsuleY, '#17191c', 8);
+  dot(micX, capsuleY, amber, 6);
 
   const capsuleAlign = direction < 0 ? 'right' : 'left';
   label('Capsule', micX + direction * 13, capsuleY - 7, { color: amber, align: capsuleAlign, bold: true });

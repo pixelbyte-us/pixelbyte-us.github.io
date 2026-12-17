@@ -6,7 +6,12 @@
   <meta name="theme-color" content="#141517">
   <title>Recording Delay Calculator</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="../calculator-dev.css">
   <script type="module" src="app.js"></script>
+  <script type="module" src="../calculator-dev.js" data-build-files="
+    index.html style.css app.js acoustic-math.js measurement-units.js calculation-display.js
+    catalog.js diagram.js orchestra-view.js report.js session-memory.js db-labs-logo.png
+    manual.html ../calculator-dev.js ../calculator-dev.css"></script>
 </head>
 <body>
   <header class="topbar">
@@ -23,6 +28,7 @@
         <button type="button" data-units="metric" aria-pressed="true">Metric</button>
         <button type="button" data-units="us" aria-pressed="false" aria-label="Feet and inches">ft/in</button>
       </div>
+      <a class="button manual-button" href="manual.html">Manual</a>
     </div>
   </header>
 
@@ -58,7 +64,6 @@
                     <button type="button" id="download-pdf">Download PDF</button>
                     <button type="button" id="share-pdf" hidden>Share PDF…</button>
                     <button type="button" id="export-session">Download Session Backup</button>
-                    <p class="help" id="export-pending" hidden>Getting the recording location and temperature…</p>
                   </div>
                 </details>
               </div>
@@ -97,7 +102,9 @@
           <section class="panel" id="point-editor" aria-labelledby="editor-title">
             <header class="panel-header action-header point-details-header">
               <div><h2 id="editor-title">Point Details</h2><p id="point-category"></p></div>
-              <img class="point-details-logo" src="db-labs-logo.png" alt="dB Labs" width="82" height="16">
+              <button class="point-details-logo" type="button" data-dev-panel aria-label="dB Labs build details" aria-haspopup="dialog">
+                <img src="db-labs-logo.png" alt="" width="82" height="16">
+              </button>
             </header>
             <div class="panel-body">
               <label class="field" for="point-type" id="point-type-field"><span id="point-type-label">Array Technique</span><select id="point-type"></select></label>
@@ -152,7 +159,9 @@
                 <div>
                   <h4>
                     Height Difference
-                    <img class="calculation-logo" src="db-labs-logo.png" alt="dB Labs" width="82" height="16">
+                    <button class="calculation-logo" type="button" data-dev-panel aria-label="dB Labs build details" aria-haspopup="dialog">
+                      <img src="db-labs-logo.png" alt="" width="82" height="16">
+                    </button>
                   </h4>
                   <p>Subtract the shorter stand height from the taller one to get <strong data-calculation="heightDifference"></strong>.</p>
                 </div>
@@ -195,7 +204,9 @@
     </div>
   </main>
   <footer class="shell app-footer">
-    <img src="db-labs-logo.png" alt="dB Labs" width="96" height="19">
+    <button type="button" data-dev-panel aria-label="dB Labs build details" aria-haspopup="dialog">
+      <img src="db-labs-logo.png" alt="" width="96" height="19">
+    </button>
   </footer>
 </body>
 </html>

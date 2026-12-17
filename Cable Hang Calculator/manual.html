@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cable Hang Length Calculator Manual</title>
+  <script type="module" src="manual-visuals.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font-family: system-ui, sans-serif;
+      --ink: #242832;
+      --blue: #17658d;
+      --orange: #98500a;
+      --green: #34664b;
+      --guide: #726f75;
+      --grid: #dedee6;
+      --body: #d9e0e7;
+      --surface: #f6f7fa;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --ink: #eeeef4;
+        --blue: #8bcaef;
+        --orange: #f3ba80;
+        --green: #9cd5ae;
+        --guide: #9b9ca8;
+        --grid: #42464f;
+        --body: #424c59;
+        --surface: #23262e;
+      }
+    }
+    body { max-width: 75ch; margin: 2rem auto; padding: 0 1rem; line-height: 1.6; }
+    h1, h2, h3 { line-height: 1.2; }
+    h2 { margin-top: 2rem; }
+    h3 { margin: 0 0 .4rem; font-size: 1rem; }
+    li + li { margin-top: .5rem; }
+    figure { min-width: 0; margin: 1rem 0; }
+    canvas { display: block; width: 100%; height: 280px; background: var(--surface); border-radius: 8px; }
+    figcaption { margin-top: .5rem; font-size: .92rem; }
+    .mount-diagrams { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 1rem; }
+    .mount-diagrams figure { margin: .5rem 0; }
+    .mount-diagrams canvas { height: 190px; }
+    #sag-diagram { height: 225px; }
+    .legend { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; padding: 0; margin: .5rem 0; list-style: none; font-size: .9rem; }
+    .legend li { display: flex; align-items: center; gap: .4rem; margin: 0; }
+    .legend li::before { content: ''; width: 1.6rem; border-top: 3px solid var(--blue); }
+    .legend .dashed::before { border-top-style: dashed; }
+    .legend .dotted::before { border-top-style: dotted; }
+    .legend .orange::before { border-top-color: var(--orange); }
+    .legend .green::before { border-top-color: var(--green); }
+    .legend .guide::before { border-top-color: var(--guide); border-top-width: 2px; }
+  </style>
+</head>
+<body>
+<main>
+  <nav><a href="./">Back to Cable Hang Length Calculator</a></nav>
+  <h1>Cable Hang Length Calculator Manual</h1>
+  <p>Use <strong>Manual</strong> in the calculator’s top bar to reopen this guide.</p>
+  <h2>Get a quick estimate</h2>
+  <ol>
+    <li>Choose <strong>Metric</strong> or <strong>US</strong>. Measure the anchor height and the desired <em>final</em> capsule height from the same floor. US distance menus use whole feet and quarter-inch steps. Metric distances use metres and centimetres. Previously saved or converted values keep their precision.</li>
+    <li>Choose the horizontal distance from directly below the anchor to the mic’s XLR connector. Use <strong>Forward</strong> or <strong>Backward</strong> to orient the side view. Tap the ⓘ beside a measurement label for help. The blue dot shows the anchor, the outlined amber dot shows the capsule, and the bottom bracket shows the horizontal distance.</li>
+    <li>Read <strong>Cable Length</strong>. Sag is estimated automatically. Allow separately for routing to the input and connector slack.</li>
+  </ol>
+  <h2>Optional mic and mount settings</h2>
+  <p>Choose your model under <strong>Microphone</strong> to include its size automatically. Presets assume a vertical mic. Under <strong>Mount options</strong>, use <strong>Extra Cable at the Mount</strong> for any cable needed to route through or around the mount.</p>
+  <div class="mount-diagrams">
+    <figure>
+      <h3>Microphone preset</h3>
+      <canvas id="connector-diagram" role="img" aria-label="The hanging cable ends at the microphone’s XLR connector and the capsule sits at the other end of the microphone."></canvas>
+      <figcaption>The preset accounts for the mic body so you can enter the desired capsule height directly.</figcaption>
+    </figure>
+    <figure>
+      <h3>Extra cable at the mount</h3>
+      <canvas id="mount-diagram" role="img" aria-label="The hanging cable follows a bent route around a mounting bracket before reaching the XLR connector."></canvas>
+      <figcaption>Measure the extra cable needed to route around the mount. The allowance adds directly to the cable total.</figcaption>
+    </figure>
+  </div>
+  <figure>
+    <h3>How extra routing changes cable length</h3>
+    <canvas id="mount-graph" role="img" aria-label="Adding routing allowance increases cable length inch for inch. The example marks six inches of extra cable."></canvas>
+    <ul class="legend" aria-label="Graph legend">
+      <li class="orange dashed">Extra cable at the mount</li>
+    </ul>
+    <figcaption>Entering 6 in of extra cable at the mount adds 6 in to the total before rounding.</figcaption>
+  </figure>
+  <h2 id="adjust-sag">Adjust sag</h2>
+  <p><strong>Sag correction</strong> starts on, with a 30° upward pull and Canare L-2T2S cable at 46 g/m. The selected mic’s published weight is used where available. With no published weight or no model selected, the calculator assumes 100 g. Separate mount hardware is outside this weight estimate. <strong>Added for Sag</strong> shows the extra length and percentage of the straight span. A vertical hang adds zero.</p>
+  <figure>
+    <h3>Sag and the fishing line’s pull angle</h3>
+    <canvas id="sag-diagram" role="img" aria-label="The audio cable bows below a dashed straight span. The fishing line rises from the XLR to the tie-off. Its angle is measured above horizontal at the XLR."></canvas>
+    <ul class="legend" aria-label="Diagram legend">
+      <li>Hanging audio cable</li>
+      <li class="guide dashed">Straight span</li>
+      <li class="orange dashed">Fishing line</li>
+    </ul>
+    <figcaption>The curve is exaggerated for clarity. Added cable comes from the difference in length between the curve and the straight span. The fishing line’s pull angle is measured above horizontal.</figcaption>
+  </figure>
+  <figure>
+    <h3>Added cable as the horizontal pull increases</h3>
+    <canvas id="sag-graph" role="img" aria-label="For a 20 foot drop, sag adds more cable as the microphone moves farther across the stage. The 45 degree line adds more length than the 30 and 15 degree lines."></canvas>
+    <ul class="legend" aria-label="Graph legend">
+      <li class="green dashed">15° upward</li>
+      <li>30° upward (default)</li>
+      <li class="orange dotted">45° upward</li>
+    </ul>
+    <figcaption>All three lines use a 20 ft drop, the 100 g fallback, and the default cable. The dot marks a 10 ft horizontal pull, where that setup adds <span id="usual-sag">about 6</span> in at 30°.</figcaption>
+  </figure>
+  <p>Open <strong>Refine sag</strong> to select a <strong>Cable model</strong> from Canare, Mogami, Redco, Belden, or Gotham. The selector shows each weight in g/m and marks estimates with ≈. A source link appears below the selected preset. Mogami and Gotham weights are based on published roll or spool figures. Redco's LO-Z1 and TGS-01 weights are estimated from cable diameter and construction. Choose <strong>Custom cable weight</strong> if you know the cable’s actual grams per metre.</p>
+  <p>Choose <strong>Set angle manually</strong> to use the slider, or <strong>Calculate angle</strong> to use the rise and horizontal distance to the tie-off. Tap an ⓘ for a diagram. Select <strong>Set fishing line angle</strong> to apply the measurements. Going back to manual clears both tie-off distances and starts the slider at the last angle. The browser remembers applied tie-off distances. <strong>Reset defaults</strong> restores the default cable and angle.</p>
+  <p>Turn <strong>Sag correction</strong> off to read the straight span. This browser saves the switch, cable selection, and last valid custom settings.</p>
+  <h2>How the estimate works</h2>
+  <p>The calculator uses the selected mic model to estimate where the cable connects. It subtracts that connector height from the anchor height to get the drop. The drop and horizontal distance define the straight span shown in the diagram. <strong>Added by Pull</strong> is the difference between that span and the vertical drop.</p>
+  <p>The sag model fits a catenary, the curve of a flexible cable hanging under its own weight. It assumes a single free XLR span and treats the taut fishing line and XLR as meeting at the connector in the same vertical plane. A line attached slightly above the connector on the mic assembly is treated as a pull at the connector. A line tied farther up the XLR creates a separate cable segment below that tie. The single-span result is approximate for that arrangement. Use the final capsule height after the pull. US cable length rounds up once to the next whole inch after the correction. <a href="https://civil-terje.sites.olt.ubc.ca/files/2024/03/Cables-and-the-Catenary-Shape.pdf">UBC catenary notes</a> · <a href="https://www.canare.com/analogaudiocable">Canare XLR weights</a></p>
+  <p>For example, a 13 ft 3 in drop and 16 ft 3 in pull gives a straight span of about 21 ft. The default correction adds about 12 in, giving a displayed length of 22 ft.</p>
+  <details>
+    <summary>Build details</summary>
+    <p>Select the dB Labs logo to see the current build ID and recent builds inspected in this browser.</p>
+  </details>
+</main>
+</body>
+</html>

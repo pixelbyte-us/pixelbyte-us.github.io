@@ -1,5 +1,5 @@
 import {
-  cableLengthInFeetAndInches, METERS_PER_FOOT, METERS_PER_INCH, METERS_PER_MILLIMETER, splitFeetAndInches,
+  cableLengthInFeetAndInches, METERS_PER_FOOT, METERS_PER_INCH, splitFeetAndInches,
 } from './measurement-units.js';
 
 export function createMeasurementDisplay(locale) {
@@ -30,11 +30,6 @@ export function createMeasurementDisplay(locale) {
     return distance(meters, units);
   }
 
-  function microphoneOffset(millimeters, units) {
-    if (units === 'metric') return `${number(millimeters, 1)} mm`;
-    return `${number(millimeters * METERS_PER_MILLIMETER / METERS_PER_INCH, 2)} in`;
-  }
-
   function equation({ verticalDrop, horizontalDistance, length }, units) {
     const isMetric = units === 'metric';
     const scale = isMetric ? 1 : METERS_PER_FOOT;
@@ -43,5 +38,9 @@ export function createMeasurementDisplay(locale) {
     return `√(${term(verticalDrop)}² + ${term(horizontalDistance)}²) ≈ ${term(length)} ${unit}`;
   }
 
-  return { distance, cableLengthParts, extraLength, microphoneOffset, equation, angle: (degrees) => `${number(degrees, 1)}°` };
+  return {
+    distance, cableLengthParts, extraLength, equation,
+    angle: (degrees) => `${number(degrees, 1)}°`,
+    percent: (value) => `${number(value, 1)}%`,
+  };
 }

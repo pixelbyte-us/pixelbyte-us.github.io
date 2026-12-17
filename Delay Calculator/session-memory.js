@@ -5,8 +5,6 @@ const LEGACY_KEY = 'delay-calculator-v1';
 const SESSION_PREFIX = 'delay-calculator:session:';
 const ACTIVE_KEY = 'delay-calculator:active-session';
 const WORKSPACE_KEY = 'delay-calculator:workspace';
-export const defaultAir = Object.freeze({ celsius: 20, source: 'default' });
-export const pendingAir = Object.freeze({ ...defaultAir, source: 'pending' });
 export const MAX_MEASUREMENTS = 100;
 const SESSION_VERSION = 1;
 
@@ -80,7 +78,9 @@ function restoreSession(session) {
   if (!valid) return null;
   restoreStandHeights(points);
   const restored = { ...session, points };
-  if (!isLocation(restored.location)) delete restored.location;
+  // Older records and backups may include retired automatic readings.
+  delete restored.air;
+  delete restored.location;
   if (restored.createdAt != null && !validTimestamp(restored.createdAt)) restored.createdAt = null;
   if (restored.updatedAt != null && !validTimestamp(restored.updatedAt)) delete restored.updatedAt;
   return restored;
@@ -131,7 +131,6 @@ function normalizeSession(session, now) {
     createdAt: validTimestamp(session.createdAt) ? session.createdAt : null,
     createdDay: /^\d{4}-\d{2}-\d{2}$/.test(session.createdDay) ? session.createdDay : null,
     updatedAt: validTimestamp(session.updatedAt) ? session.updatedAt : now,
-    air: hasSavedAir(session.air) ? session.air : defaultAir,
   };
 }
 
@@ -139,39 +138,11 @@ function validTimestamp(time) {
   return Number.isFinite(time) && Math.abs(time) <= 8.64e15;
 }
 
-function hasSavedAir(air) {
-  return Number.isFinite(air?.celsius) && air.celsius > -273.15;
-}
-
-function isLocation(location) {
-  return Number.isFinite(location?.latitude) && Math.abs(location.latitude) <= 90
-    && Number.isFinite(location.longitude) && Math.abs(location.longitude) <= 180
-    && validTimestamp(location.capturedAt);
-}
-
 export function localDay(at) {
   if (!validTimestamp(at)) return null;
   const date = new Date(at);
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
     .map((part) => String(part).padStart(2, '0')).join('-');
-}
-
-export function finalizeSessionConditions(session, day, conditions) {
-  if (session.createdDay !== day || session.air?.source !== 'pending') return session;
-  const { air, location } = conditions ?? {};
-  const measuredThatDay = day && hasSavedAir(air) && localDay(air.measuredAt) === day;
-  const locatedThatDay = day && isLocation(location) && localDay(location.capturedAt) === day;
-  return {
-    ...session,
-    air: measuredThatDay ? air : defaultAir,
-    location: locatedThatDay ? location : undefined,
-  };
-}
-
-export function sameRecording(first, second) {
-  // Reset keeps the storage ID but starts a new recording with its own conditions.
-  return (first.createdAt ?? null) === (second.createdAt ?? null)
-    && (first.createdDay ?? null) === (second.createdDay ?? null);
 }
 
 export function sessionFromEvent(key, value) {
@@ -197,15 +168,11 @@ export function saveWorkspace(storage, workspace) {
   storage.setItem(WORKSPACE_KEY, JSON.stringify(workspace));
 }
 
-export function saveSessionMemory(storage, session, now, copyId, { keepSavedConditions = true } = {}) {
+export function saveSessionMemory(storage, session, now, copyId) {
   const remote = readSessionMemory(storage, session.id);
   const concurrent = remote && remote.updatedAt > (session.updatedAt ?? 0);
-  // An asynchronous weather save can finalize the same revision in another tab.
-  const conditions = keepSavedConditions && remote && sameRecording(session, remote)
-    && hasSavedAir(remote.air) && remote.air.source !== 'pending'
-    ? remote : session;
   const saved = {
-    ...session, air: conditions.air, location: conditions.location, version: SESSION_VERSION,
+    ...session, version: SESSION_VERSION,
     id: concurrent ? copyId() : session.id,
     updatedAt: Math.max(now, (session.updatedAt ?? 0) + 1),
   };
@@ -276,6 +243,5 @@ export function importSessionBackup(text, id, now) {
   if (measurementCount(session) > MAX_MEASUREMENTS) {
     throw new Error(`This backup exceeds the ${MAX_MEASUREMENTS}-measurement limit.`);
   }
-  const item = normalizeSession({ ...session, id, updatedAt: 0 }, now);
-  return item.air.source === 'pending' ? { ...item, air: defaultAir } : item;
+  return normalizeSession({ ...session, id, updatedAt: 0 }, now);
 }

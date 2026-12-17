@@ -6,7 +6,12 @@
   <meta name="theme-color" content="#161719">
   <title>Cable Hang Length Calculator</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="../calculator-dev.css">
   <script type="module" src="app.js"></script>
+  <script type="module" src="../calculator-dev.js" data-build-files="
+    index.html style.css app.js cable-math.js cable-presets.js calculation-display.js
+    diagram.js measurement-units.js microphones.js db-labs-logo.png manual.html
+    manual-visuals.js ../calculator-dev.js ../calculator-dev.css"></script>
 </head>
 <body>
   <header class="topbar">
@@ -18,44 +23,54 @@
         <label><input type="radio" name="units" value="metric" checked><span>Metric</span></label>
         <label><input type="radio" name="units" value="us"><span>US</span></label>
       </fieldset>
+      <a class="manual-button" href="manual.html">Manual</a>
     </div>
   </header>
 
   <main class="shell workspace">
     <section class="panel inputs" aria-labelledby="measurements-title">
       <h2 id="measurements-title">Hang Measurements</h2>
-      <p class="help section-help">Measure both heights from the same floor.</p>
+      <p class="help section-help">Use the same floor level for both heights. Measure horizontal distance from directly below the hanging point to the mic.</p>
       <fieldset class="measurement" id="anchorHeight">
-        <legend>Hanging Point Height</legend>
+        <legend><span class="measurement-label">Hanging Point Height</span> <button type="button" class="measure-info" aria-label="Help for hanging point height" aria-controls="anchor-tip" aria-expanded="false"><span aria-hidden="true">ⓘ</span></button></legend>
         <div class="distance-entry"></div>
+        <p class="help measure-info-text" id="anchor-tip" hidden>Measure from the floor straight up to the blue dot, where the audio cable hangs.</p>
       </fieldset>
       <fieldset class="measurement" id="capsuleHeight">
-        <legend>Desired Capsule Height</legend>
+        <legend><span class="measurement-label">Desired Capsule Height</span> <button type="button" class="measure-info" aria-label="Help for capsule height" aria-controls="capsule-tip" aria-expanded="false"><span aria-hidden="true">ⓘ</span></button></legend>
         <div class="distance-entry"></div>
+        <p class="help measure-info-text" id="capsule-tip" hidden>Measure from the same floor up to the amber dot, where the mic picks up sound after the pull.</p>
       </fieldset>
       <fieldset class="measurement" id="horizontal">
-        <legend>Horizontal Distance</legend>
+        <legend><span class="measurement-label">Horizontal Distance</span> <button type="button" class="measure-info" aria-label="Help for horizontal distance" aria-controls="horizontal-tip" aria-expanded="false"><span aria-hidden="true">ⓘ</span></button></legend>
         <div class="distance-entry"></div>
         <fieldset class="segmented direction">
           <legend class="visually-hidden">Pull Direction</legend>
           <label><input type="radio" name="direction" value="backward"><span>Backward</span></label>
           <label><input type="radio" name="direction" value="forward" checked><span>Forward</span></label>
         </fieldset>
+        <p class="help measure-info-text" id="horizontal-tip" hidden>Measure across the floor from directly below the hanging point to directly below the mic’s XLR connector. See the bottom bracket in the side view.</p>
       </fieldset>
 
-      <div class="mic-settings">
-        <label class="field" for="microphone">Microphone Offset</label>
+      <div class="microphone-field">
+        <label class="field" for="microphone">Microphone</label>
         <select id="microphone" aria-describedby="mic-help">
-          <option value="none">No Offset</option>
-          <option value="custom">Custom Vertical Offset</option>
+          <option value="none">No model selected</option>
         </select>
-        <fieldset class="measurement" id="micOffset" hidden>
-          <legend>Vertical Offset</legend>
-          <div class="distance-entry"></div>
-        </fieldset>
-        <p class="help" id="mic-help">Use a mic preset for a vertical hang, or enter the measured drop from cable end to capsule.</p>
-        <a id="mic-source" class="help source" target="_blank" rel="noopener noreferrer" hidden>Dimension Source ↗</a>
+        <p class="help section-help" id="mic-help">Optional. Choose your mic to include its size automatically.</p>
       </div>
+      <details class="mic-settings" id="mic-settings">
+        <summary>Mount options <span class="help" id="mic-settings-status" hidden>· In use</span></summary>
+        <fieldset class="measurement" id="mountAllowance" aria-describedby="mount-help">
+          <legend>Extra Cable at the Mount</legend>
+          <div class="distance-entry"></div>
+          <p class="help section-help" id="mount-help">Enter any extra cable needed through or around the mount.</p>
+          <details class="measurement-tip">
+            <summary aria-label="Help for extra cable at the mount">ⓘ When to use this</summary>
+            <p><span class="anchor-mark" aria-hidden="true">⤴</span> If routing around a bracket uses 6 in of cable, choose 0 ft and 6 in. This adds 6 in to the cable total.</p>
+          </details>
+        </fieldset>
+      </details>
     </section>
 
     <div class="results">
@@ -63,31 +78,110 @@
         <div class="result-main">
           <div class="result-heading">
             <h2 id="result-title">Cable Length</h2>
-            <img class="result-logo" src="db-labs-logo.png" alt="dB Labs" width="384" height="74">
+            <button class="result-logo" type="button" data-dev-panel aria-label="dB Labs build details" aria-haspopup="dialog">
+              <img src="db-labs-logo.png" alt="" width="384" height="74">
+            </button>
           </div>
           <output id="length" aria-live="polite" aria-describedby="result-note">—</output>
-          <p class="help" id="result-note">Straight span from hanging point to cable end.</p>
+          <p class="help" id="result-note">Straight span from hanging point to the mic’s XLR connector.</p>
+        </div>
+        <div class="sag-controls">
+          <div class="sag-heading">
+            <label class="sag-toggle"><input type="checkbox" id="sag-enabled" role="switch" checked> Sag correction</label>
+            <span class="help" id="sag-status"></span>
+          </div>
+          <details id="sag-settings">
+            <summary>Refine sag</summary>
+            <div class="sag-panel">
+              <div class="sag-cable">
+                <label class="field" for="sag-cable">Cable model</label>
+                <select id="sag-cable" aria-describedby="cable-weight-note"><option value="custom">Custom cable weight</option></select>
+                <div class="sag-cable-note">
+                  <p class="help" id="cable-weight-note"></p>
+                  <a class="help source" id="cable-weight-source" target="_blank" rel="noopener noreferrer" hidden>Specs</a>
+                </div>
+              </div>
+              <div id="custom-cable-weight" class="sag-adjustment" hidden>
+                <div class="sag-value-row"><label for="sag-cableMass">Cable weight per metre</label><output for="sag-cableMass" id="sag-cableMass-value" aria-hidden="true"></output></div>
+                <input id="sag-cableMass" type="range" min="5" max="150" step="1">
+              </div>
+              <div class="sag-adjustment">
+                <div class="sag-value-row">
+                  <span><label for="sag-angle">Fishing line angle</label> <button type="button" class="measure-info" aria-label="Help for fishing line angle" aria-controls="sag-angle-tip" aria-expanded="false"><span aria-hidden="true">ⓘ</span></button></span>
+                  <output for="sag-angle" id="sag-angle-value" aria-hidden="true"></output>
+                </div>
+                <div class="sag-angle-modes segmented" role="group" aria-label="How to set the fishing line angle">
+                  <button id="manual-sag-angle" type="button" data-angle-mode="manual" aria-controls="manual-angle-fields" aria-pressed="true">Set angle manually</button>
+                  <button id="calculate-sag-angle" type="button" data-angle-mode="calculate" aria-controls="tie-off-fields" aria-pressed="false">Calculate angle</button>
+                </div>
+                <div id="manual-angle-fields">
+                  <input id="sag-angle" type="range" min="0" max="89" step="1" aria-describedby="sag-angle-help">
+                  <p class="help" id="sag-angle-help">Measure up from horizontal.</p>
+                </div>
+                <div class="tie-distance-tip" id="sag-angle-tip" hidden>
+                  <div class="tie-diagram tie-diagram-angle" role="img" aria-label="The fishing line rises from the mic end to the tie-off. An arc marks the angle between the fishing line and a horizontal line through the mic end.">
+                    <span class="tie-diagram-path" aria-hidden="true"></span>
+                    <span class="tie-diagram-arc" aria-hidden="true"></span>
+                    <span class="tie-diagram-mic" aria-hidden="true">Mic end</span>
+                    <span class="tie-diagram-end" aria-hidden="true">Tie-off</span>
+                    <span class="tie-diagram-run" aria-hidden="true">Horizontal</span>
+                  </div>
+                  <p class="help">Start at the fishing line’s attachment at the mic. Measure up from the horizontal line to the fishing line. Use <strong>0°</strong> if the line is level or keep the <strong>30° default</strong> for a quick estimate.</p>
+                </div>
+              </div>
+              <div class="tie-off-fields" id="tie-off-fields" hidden>
+                <p class="help">Measure the rise and distance across from the fishing line’s attachment at the mic to its first tie-off or guide. The current angle stays in use until you apply the measurements.</p>
+                <div class="sag-adjustment">
+                  <div class="sag-value-row">
+                    <span><label for="tie-rise">Rise to tie-off</label> <button type="button" class="measure-info" aria-label="Help for rise and distance across to the tie-off" aria-controls="tie-distance-tip" aria-expanded="false"><span aria-hidden="true">ⓘ</span></button></span>
+                    <output for="tie-rise" id="tie-rise-value" aria-hidden="true"></output>
+                  </div>
+                  <input id="tie-rise" type="range" min="0">
+                </div>
+                <div class="sag-adjustment">
+                  <div class="sag-value-row"><label for="tie-run">Distance across</label><output for="tie-run" id="tie-run-value" aria-hidden="true"></output></div>
+                  <input id="tie-run" type="range" min="0">
+                </div>
+                <div class="tie-distance-tip" id="tie-distance-tip" hidden>
+                  <div class="tie-diagram" role="img" aria-label="The fishing line climbs diagonally from the mic to the tie-off. Rise is the vertical side of the triangle. Distance across is the horizontal side.">
+                    <span class="tie-diagram-path" aria-hidden="true"></span>
+                    <span class="tie-diagram-mic" aria-hidden="true">Mic end</span>
+                    <span class="tie-diagram-end" aria-hidden="true">Tie-off</span>
+                    <span class="tie-diagram-rise" aria-hidden="true">Rise</span>
+                    <span class="tie-diagram-run" aria-hidden="true">Distance across</span>
+                  </div>
+                  <p class="help"><strong>Rise to tie-off</strong> is how much higher the tie-off is than the point where the fishing line attaches at the mic.</p>
+                  <p class="help"><strong>Distance across</strong> is how far apart those same two points are horizontally.</p>
+                </div>
+                <button id="use-tie-angle" type="button">Set fishing line angle</button>
+                <span class="help" id="tie-status" role="status"></span>
+              </div>
+              <div class="sag-panel-actions">
+                <a href="manual.html#adjust-sag">Sag guide</a>
+                <button id="reset-sag" type="button">Reset defaults</button>
+              </div>
+            </div>
+          </details>
         </div>
         <dl class="results-summary">
           <div><dt>Vertical Drop</dt><dd id="drop">—</dd></div>
           <div><dt>Added by Pull</dt><dd id="extra">—</dd></div>
           <div><dt>Off Vertical</dt><dd id="angle">—</dd></div>
+          <div class="extra-metric" id="sag-metric"><dt>Added for Sag</dt><dd id="sag-extra">—</dd></div>
+          <div class="extra-metric" id="mount-metric" hidden><dt>Extra Cable at the Mount</dt><dd id="mount-extra">—</dd></div>
         </dl>
         <figure>
           <canvas id="diagram" width="500" height="318" role="img" aria-label="Cable hang schematic"></canvas>
-          <figcaption class="help"><span>Side View</span><span>Not to Scale</span></figcaption>
+          <figcaption class="help"><span>Straight-span geometry</span><span>Not to Scale</span></figcaption>
         </figure>
-        <div class="pull-control">
-          <label for="pull-slider">Move Mic Horizontally</label>
-          <input id="pull-slider" type="range" min="-1000" max="1000" value="0">
-          <div aria-hidden="true"><span>Backward</span><span>0</span><span>Forward</span></div>
-        </div>
         <details id="calculation" hidden>
           <summary>How It’s Calculated</summary>
           <ol>
-            <li><strong>Find the cable end.</strong> The capsule height plus the mic offset places the cable end at <span id="end-height"></span>.</li>
-            <li><strong>Find the vertical drop.</strong> Subtract the cable end height from the hanging point height to get <span id="drop-step"></span>.</li>
-            <li><strong>Find the straight span.</strong> Use the vertical drop and horizontal distance as the two legs of the triangle. The diagonal is the cable length.</li>
+            <li><strong>Account for the mic size.</strong> The selected mic model places the cable connection at <span id="end-height"></span>.</li>
+            <li><strong>Find the vertical drop.</strong> Subtract the XLR connector height from the hanging point height to get <span id="drop-step"></span>.</li>
+            <li><strong>Find the straight span.</strong> Use the vertical drop and horizontal distance as the two legs of the triangle. The diagonal gives the straight span.</li>
+            <li id="sag-step"><strong>Estimate sag.</strong> Use the pull angle, the selected mic’s weight when known, and the cable weight per metre.</li>
+            <li id="mount-step" hidden><strong>Add the extra cable at the mount.</strong> Add the cable needed through or around the mount to the hanging length.</li>
           </ol>
           <p class="equation" id="equation"></p>
         </details>

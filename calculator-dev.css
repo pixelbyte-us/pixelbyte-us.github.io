@@ -1,0 +1,46 @@
+button[data-dev-panel] {
+  position: relative;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+button[data-dev-panel]::after { content: ''; position: absolute; inset: -10px 0; }
+button[data-dev-panel]:hover { background: none; opacity: 1; }
+button[data-dev-panel] img { display: block; width: 100%; height: auto; }
+.calculator-dev-panel {
+  width: min(25rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  padding: 1rem;
+  border: 1px solid #494d55;
+  border-radius: 12px;
+  background: #1c1d20;
+  color: #f0f0f2;
+}
+.calculator-dev-panel::backdrop { background: rgb(0 0 0 / 65%); }
+.calculator-dev-panel header,
+.calculator-dev-panel dl,
+.calculator-dev-panel li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .4rem 1rem;
+}
+.calculator-dev-panel button {
+  min-height: 44px;
+  padding: .4rem .7rem;
+  border: 1px solid #494d55;
+  border-radius: 8px;
+  background: #25262a;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.calculator-dev-panel dl { margin: .75rem 0 0; }
+.calculator-dev-panel dd { font-variant-numeric: tabular-nums; }
+.calculator-dev-panel h3 { font-size: .9rem; margin: 0 0 .4rem; }
+.calculator-dev-panel section { margin-top: .75rem; padding-top: .75rem; border-top: 1px solid #494d55; }
+.calculator-dev-panel ul { display: grid; gap: .4rem; margin: 0; padding: 0; list-style: none; }
+.calculator-dev-panel time { color: #afb3bb; font-size: .8rem; }

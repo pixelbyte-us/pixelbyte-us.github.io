@@ -76,8 +76,8 @@ function renderPages(report) {
     y = 82;
     paragraph(report.name, MARGIN, CONTENT_WIDTH, 30);
     font(10);
-    const location = [report.venue.trim(), report.location].filter(Boolean).join(' · ');
-    if (location) paragraph(location, MARGIN, CONTENT_WIDTH, 14, '#4b5d6a');
+    const venue = report.venue.trim();
+    if (venue) paragraph(venue, MARGIN, CONTENT_WIDTH, 14, '#4b5d6a');
     y += 6;
     const referenceLines = wrapText(context, report.reference, 257);
     const referenceHeight = Math.max(55, 30 + 12 * referenceLines.length);
@@ -88,8 +88,6 @@ function renderPages(report) {
     font(10);
     referenceLines.forEach((line, index) => text(line, MARGIN + 12, y + 21 + 12 * index));
     text(`${report.temperature}  /  ${report.speed}`, MARGIN + 286, y + 21);
-    font(8);
-    text(report.airSource, MARGIN + 286, y + 34, '#4b5d6a');
     y += referenceHeight + 10;
   }
 

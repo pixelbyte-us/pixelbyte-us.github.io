@@ -1,5 +1,5 @@
 import {
-  isAngleField, isValidAngle, measurementResult, propagationMilliseconds, speedOfSound,
+  AIR_TEMPERATURE_CELSIUS, SOUND_SPEED_MPS, isAngleField, isValidAngle, measurementResult, propagationMilliseconds,
 } from './acoustic-math.js';
 import {
   METERS_PER_FOOT, METERS_PER_INCH, celsiusToFahrenheit, feetAndInchesToMeters,
@@ -11,15 +11,12 @@ import { renderDiagram } from './diagram.js';
 import { orchestraSection, renderOrchestra } from './orchestra-view.js';
 import { makeReport } from './report.js';
 import {
-  createSessionBackup, defaultAir, finalizeSessionConditions, hasMeasurementSpace,
+  createSessionBackup, hasMeasurementSpace,
   importSessionBackup, loadSessionMemories, localDay, MAX_MEASUREMENTS, measurementCount,
-  pendingAir, readSessionMemory, rememberActiveSession, renameSession, sameRecording, saveSessionMemory, saveWorkspace, sessionFromEvent,
-  withSessionLock, writeSessionMemory,
+  rememberActiveSession, renameSession, saveSessionMemory, saveWorkspace, sessionFromEvent, withSessionLock,
 } from './session-memory.js';
-import { getLocalConditions } from './weather.js';
 
 const find = (id) => document.getElementById(id);
-let weather;
 let stageSelection;
 const unsaved = new Set();
 const newId = () => crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),
@@ -86,8 +83,6 @@ function pointCatalog(point) {
 const pointName = (point) => point.name.trim() || point.type || pointCatalog(point).label;
 const sessionName = (item) => item.name.trim() || 'Untitled Session';
 const isUS = () => state.units === 'us';
-const liveAir = () => weather?.day === localDay(Date.now()) ? weather.air ?? defaultAir : defaultAir;
-const sessionAir = () => session().air ?? liveAir();
 
 function savePreferences() {
   try {
@@ -95,20 +90,18 @@ function savePreferences() {
   } catch { /* Session records have their own save and error handling. */ }
 }
 
-async function save(message = '', options) {
+async function save(message = '') {
   const current = session();
   unsaved.add(current);
   if (!Object.hasOwn(current, 'createdAt')) {
     current.createdAt = Date.now();
     current.createdDay = localDay(current.createdAt);
-    current.air = pendingAir;
-    refreshWeather(true);
   }
   try {
     await lockSessions(() => {
       const firstSave = !current.updatedAt;
       const active = session() === current;
-      const { saved, other } = saveSessionMemory(localStorage, current, Date.now(), newId, options);
+      const { saved, other } = saveSessionMemory(localStorage, current, Date.now(), newId);
       Object.assign(current, saved);
       unsaved.delete(current);
       if (other) {
@@ -168,8 +161,8 @@ function extraDistanceText(meters) {
   return distanceText(meters);
 }
 
-function temperatureText(air) {
-  const value = isUS() ? celsiusToFahrenheit(air.celsius) : air.celsius;
+function temperatureText() {
+  const value = isUS() ? celsiusToFahrenheit(AIR_TEMPERATURE_CELSIUS) : AIR_TEMPERATURE_CELSIUS;
   return `${Number(value.toFixed(1))} ${isUS() ? '°F' : '°C'}`;
 }
 
@@ -383,7 +376,7 @@ function renderBasic() {
 function pointReading(point) {
   if (point.id === session().referenceId) return { delay: 'Reference', reference: true };
   const measurement = measurementFor(point);
-  const { solution, delay } = measurementResult(measurement, speedOfSound(sessionAir().celsius));
+  const { solution, delay } = measurementResult(measurement);
   if (!solution) return {};
   return {
     delay: delay === null ? null : `${delayText(delay)} ms`,
@@ -536,19 +529,19 @@ function renderAdvanced() {
   renderPointEditor();
 }
 
-function renderAngularCalculation(solution, speed) {
+function renderAngularCalculation(solution) {
   const calculation = find('angular-calculation');
   calculation.hidden = !solution;
   find('angular-comparison').hidden = !solution;
   if (!solution) return;
   const { horizontal, extraDistance } = solution;
-  const extraDelay = propagationMilliseconds(extraDistance, speed);
+  const extraDelay = propagationMilliseconds(extraDistance, SOUND_SPEED_MPS);
   find('base-distance-value').textContent = distanceText(horizontal);
   find('extra-distance-value').textContent = extraDistanceText(extraDistance);
   find('extra-delay-value').textContent = extraDelay === null || extraDelay === 0
     ? ''
     : extraDelay < 0.001 ? '(< 0.001 ms)' : `(+${extraDelay.toFixed(3)} ms)`;
-  const readings = formatAngularCalculation(solution, speed, state.units);
+  const readings = formatAngularCalculation(solution, SOUND_SPEED_MPS, state.units);
   for (const field of calculation.querySelectorAll('[data-calculation]')) {
     field.textContent = readings[field.dataset.calculation];
   }
@@ -560,9 +553,7 @@ function renderResults() {
   const isReference = point?.id === session().referenceId;
   const measurement = basic ? state.basic : isReference || !point.type ? null : measurementFor(point);
   const method = measurement?.method;
-  const air = basic ? liveAir() : sessionAir();
-  const speed = speedOfSound(air.celsius);
-  const { solution, delay, issue } = measurementResult(measurement, speed);
+  const { solution, delay, issue } = measurementResult(measurement);
   const readout = find('delay');
   readout.textContent = delayText(delay);
   readout.toggleAttribute('data-calculated', Number.isFinite(delay));
@@ -570,21 +561,7 @@ function renderResults() {
   const pathText = distanceText(solution?.path);
   const sameRoundedDistance = solution?.extraDistance > 0 && pathText === distanceText(solution.horizontal);
   find('path-value').textContent = sameRoundedDistance ? `≈ ${pathText}` : pathText;
-  const conditions = find('conditions');
-  let source = 'Default air';
-  if (air.source === 'location') source = basic || !session().air ? 'Local outdoor air' : 'Saved outdoor air';
-  else if (air.source === 'manual') source = 'Saved air';
-  const airText = `${source} ${temperatureText(air)} · ${speedText(speed)}`;
-  if (conditions.dataset.reading !== airText) {
-    conditions.dataset.reading = airText;
-    conditions.textContent = airText;
-    if (air.source === 'location') {
-      const attribution = document.createElement('a');
-      attribution.href = 'https://open-meteo.com/';
-      attribution.textContent = 'Open-Meteo';
-      conditions.append(' · ', attribution);
-    }
-  }
+  find('conditions').textContent = `Fixed air temperature ${temperatureText()} · ${speedText(SOUND_SPEED_MPS)}`;
   if (isReference) find('result-note').textContent = 'Select a second point to see its delay relative to this main system.';
   else if (!basic && !point.type) find('result-note').textContent = 'Select a technique or instrument to begin measuring.';
   else if (!basic && ['heights', 'standAngles'].includes(method) && !Number.isFinite(measurement.referenceHeight)) {
@@ -593,7 +570,7 @@ function renderResults() {
   else find('result-note').textContent = '';
   find('geometry-panel').hidden = !solution;
   renderDiagram(find('diagram'), method, solution, distanceText);
-  renderAngularCalculation(method === 'heights' ? solution : null, speed);
+  renderAngularCalculation(method === 'heights' ? solution : null);
   find('orchestra-panel').hidden = basic;
   if (!basic) {
     const count = measurementCount(session());
@@ -601,11 +578,6 @@ function renderResults() {
       ? `${count} of ${MAX_MEASUREMENTS} measurements used. Clear a measurement or start a new session to add more.`
       : `${count} of ${MAX_MEASUREMENTS} measurements used`;
     for (const button of document.querySelectorAll('[data-add]')) button.disabled = count >= MAX_MEASUREMENTS;
-    const gettingWeather = session().air?.source === 'pending';
-    find('download-pdf').disabled = gettingWeather;
-    find('share-pdf').disabled = gettingWeather;
-    find('export-session').disabled = gettingWeather;
-    find('export-pending').hidden = !gettingWeather;
     renderStage();
   }
 }
@@ -632,7 +604,6 @@ document.querySelectorAll('[data-mode], [data-units]').forEach((button) => {
     if (button.dataset.mode) state.mode = button.dataset.mode;
     if (button.dataset.units) state.units = button.dataset.units;
     savePreferences();
-    refreshWeather();
     render();
   });
 });
@@ -721,7 +692,7 @@ find('reset-session').addEventListener('click', async (event) => {
     const blank = { ...newSession(), id: current.id, updatedAt: current.updatedAt };
     state.sessions[index] = blank;
     stageSelection = undefined;
-    if (!await save('Session reset.', { keepSavedConditions: false })) {
+    if (!await save('Session reset.')) {
       state.sessions[index] = current;
       stageSelection = previousStage;
       unsaved.delete(blank);
@@ -869,97 +840,37 @@ find('clear-measurement').addEventListener('click', () => {
   render();
 });
 
-function refreshWeather(renew = false) {
-  const day = localDay(Date.now());
-  if (weather?.day === day && (renew !== true || !weather.settled)) return;
-  const request = { day, settled: false, air: null };
-  weather = request;
-  void getLocalConditions().then((conditions) => lockSessions(() => {
-    const reading = conditions?.air;
-    request.air = reading && localDay(reading.measuredAt) === day ? reading : null;
-    request.settled = true;
-    for (const item of state.sessions) {
-      if (item.air?.source !== 'pending') continue;
-      const captureDay = item.createdDay;
-      if (captureDay > day || (captureDay !== day && weather !== request)) continue;
-      const capture = captureDay === day ? conditions : null;
-      let updated = finalizeSessionConditions(item, captureDay, capture);
-      try {
-        const stored = readSessionMemory(localStorage, item.id);
-        if (stored && sameRecording(item, stored)) {
-          const finalized = finalizeSessionConditions(stored, captureDay, capture);
-          if (finalized !== stored) writeSessionMemory(localStorage, finalized);
-          updated = finalized;
-        }
-      } catch {
-        unsaved.add(item);
-        if (item.id === state.sessionId) find('save-status').textContent = 'Could not save recording conditions. Changes are in memory.';
-      }
-      item.air = updated.air;
-      item.location = updated.location;
-    }
-    if (state.mode === 'advanced') renderPointList();
-    renderResults();
-  })).catch(() => {
-    request.settled = true;
-    for (const item of state.sessions) Object.assign(item, finalizeSessionConditions(item, day, null));
-    renderResults();
-  });
-}
-
 window.addEventListener('storage', (event) => {
   const saved = sessionFromEvent(event.key, event.newValue);
   if (!saved) return;
+  // Keep this tab's edits. The next save preserves a competing revision separately.
+  if (saved.id === state.sessionId) return;
   const index = state.sessions.findIndex(({ id }) => id === saved.id);
-  if (saved.id === state.sessionId) {
-    const current = session();
-    // Keep this tab's edits. The next save preserves a competing revision separately.
-    if (sameRecording(current, saved) && current.air?.source === 'pending' && saved.air?.source !== 'pending') {
-      current.air = saved.air;
-      current.location = saved.location;
-      if (state.mode === 'advanced') renderPointList();
-      renderResults();
-    }
-    return;
-  }
   if (index < 0) state.sessions.push(saved);
   else if (saved.updatedAt >= state.sessions[index].updatedAt) state.sessions[index] = saved;
   renderSessionOptions();
 });
 
-window.addEventListener('pageshow', refreshWeather);
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') refreshWeather();
-});
-
 function sessionReport() {
   const current = session();
-  const air = sessionAir();
-  const speed = speedOfSound(air.celsius);
-  const source = air.source === 'location' ? 'Outdoor estimate from Open-Meteo'
-    : air.source === 'manual' ? 'Saved temperature' : 'Default';
   const precision = new Intl.NumberFormat(undefined, { maximumFractionDigits: 6, useGrouping: false });
   const preciseDistance = isUS()
     ? (meters) => `${precision.format(meters / METERS_PER_FOOT)} ft`
     : (meters) => `${precision.format(meters)} m`;
-  const coordinate = (value, positive, negative) => `${Math.abs(value).toFixed(2)}° ${value < 0 ? negative : positive}`;
-  const { location } = current;
   return makeReport({
     name: sessionName(current),
     venue: current.venue,
-    location: location ? `${coordinate(location.latitude, 'N', 'S')}, ${coordinate(location.longitude, 'E', 'W')}` : '',
     recordedDay: current.createdDay ?? (Number.isFinite(current.createdAt) ? localDay(current.createdAt) : ''),
     notes: current.notes,
     reference: pointName(reference()),
-    temperature: temperatureText(air),
-    airSource: source,
-    speed: isUS() ? `${(speed / METERS_PER_FOOT).toFixed(3)} ft/s` : `${speed.toFixed(3)} m/s`,
+    temperature: temperatureText(),
+    speed: isUS() ? `${(SOUND_SPEED_MPS / METERS_PER_FOOT).toFixed(3)} ft/s` : `${SOUND_SPEED_MPS.toFixed(3)} m/s`,
     points: current.points.filter((point) =>
       point.id === current.referenceId || (point.type && Object.hasOwn(point.measurements, current.referenceId))
     ).map((point) => {
       const isReference = point.id === current.referenceId;
       const measurement = measurementFor(point);
-      const { solution, delay } = measurementResult(isReference ? null : measurement, speed);
+      const { solution, delay } = measurementResult(isReference ? null : measurement);
       const inputs = methods[measurement.method].fields
         .filter(([key]) => key !== 'referenceHeight' && Number.isFinite(measurement[key]))
         .map(([key, label]) => `${label}: ${isAngleField(key) ? angleText(measurement[key]) : preciseDistance(measurement[key])}`);
@@ -1019,7 +930,6 @@ find('share-pdf').hidden = !navigator.canShare?.({
 
 for (const id of ['download-pdf', 'share-pdf']) {
   find(id).addEventListener('click', async () => {
-    if (session().air?.source === 'pending') return;
     find('share-menu').open = false;
     find('share-menu').querySelector('summary').focus();
     try {
@@ -1036,7 +946,6 @@ for (const id of ['download-pdf', 'share-pdf']) {
 }
 
 render();
-refreshWeather();
 if ('serviceWorker' in navigator) {
   void navigator.serviceWorker.register('./service-worker.js').catch(() => {});
 }

@@ -9,16 +9,21 @@ import { setTimeout as delay } from 'node:timers/promises';
 // Serve the app and run each check in a fresh Chrome profile.
 export async function withCalculatorBrowser(root, check) {
   const mime = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png' };
+  const sharedFiles = new Map([
+    ['calculator-dev.js', '../calculator-dev.js'],
+    ['calculator-dev.css', '../calculator-dev.css'],
+    ['Cable%20Hang%20Calculator/db-labs-logo.png', '../Cable%20Hang%20Calculator/db-labs-logo.png'],
+  ]);
   const server = createServer(async (request, response) => {
     const pathname = new URL(request.url, 'http://127.0.0.1').pathname;
     const file = pathname === '/' ? 'index.html' : pathname.slice(1);
     const type = mime[file.split('.').at(-1)];
-    if (!/^[a-z0-9-]+\.(html|js|css|png)$/i.test(file) || !type) {
+    if ((!sharedFiles.has(file) && !/^[a-z0-9-]+\.(html|js|css|png)$/i.test(file)) || !type) {
       response.writeHead(404).end();
       return;
     }
     try {
-      const data = await readFile(new URL(file, root));
+      const data = await readFile(new URL(sharedFiles.get(file) ?? file, root));
       response.writeHead(200, { 'Content-Type': type }).end(data);
     } catch {
       response.writeHead(404).end();

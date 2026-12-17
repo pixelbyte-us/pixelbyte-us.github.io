@@ -1,18 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createSessionBackup, defaultAir, finalizeSessionConditions, hasMeasurementSpace,
+  createSessionBackup, hasMeasurementSpace,
   importSessionBackup, isNamedSession, loadSessionMemories, localDay, measurementCount,
-  pendingAir, readSessionMemory, rememberActiveSession, renameSession, saveSessionMemory, saveWorkspace,
+  readSessionMemory, rememberActiveSession, renameSession, saveSessionMemory, saveWorkspace,
   sessionFromEvent, withSessionLock, writeSessionMemory,
 } from '../session-memory.js';
 
 const firstDay = '2026-12-15';
-const nextDay = '2026-12-16';
 const localTime = new Date(2026, 11, 15, 12).getTime();
-const reading = { celsius: 24, source: 'location', measuredAt: localTime };
-const location = { latitude: 35, longitude: -111, capturedAt: localTime };
-const conditions = { air: reading, location };
 
 function memoryStorage(entries = [], failKey) {
   const values = new Map(entries);
@@ -30,7 +26,7 @@ function memoryStorage(entries = [], failKey) {
 
 function session(id, overrides = {}) {
   return {
-    id, updatedAt: 10, version: 1, createdAt: localTime, createdDay: firstDay, air: reading,
+    id, updatedAt: 10, version: 1, createdAt: localTime, createdDay: firstDay,
     name: '', venue: '', notes: '', selectedId: 'main', referenceId: 'main',
     points: [{ id: 'main', category: 'main', name: '', type: 'Decca Tree', notes: '', measurements: {} }],
     ...overrides,
@@ -64,16 +60,15 @@ test('recovers the most recently updated session when the active pointer is miss
   assert.equal(loadSessionMemories(storage, 100).activeId, 'recent');
 });
 
-test('keeps measurements and known air readings when migrating the old collection', () => {
-  const old = session('old', { createdAt: undefined, createdDay: undefined, air: undefined });
+test('keeps measurements and recording dates when migrating the old collection', () => {
+  const old = session('old', { createdAt: undefined, createdDay: undefined });
   const known = session('known');
   const legacy = { mode: 'advanced', units: 'us', sessionId: 'old', sessions: [old, known] };
   const storage = memoryStorage([['delay-calculator-v1', JSON.stringify(legacy)]]);
   assert.equal(loadSessionMemories(storage, 100).activeId, 'old');
   assert.equal(storage.getItem('delay-calculator-v1'), null);
   assert.equal(readSessionMemory(storage, 'old').createdAt, null);
-  assert.deepEqual(readSessionMemory(storage, 'old').air, defaultAir);
-  assert.deepEqual(readSessionMemory(storage, 'known').air, reading);
+  assert.equal(readSessionMemory(storage, 'known').createdDay, firstDay);
   assert.deepEqual(readSessionMemory(storage, 'old').points, old.points);
 });
 
@@ -97,65 +92,6 @@ test('forks a stale tab instead of replacing the newer record', () => {
   assert.deepEqual(other, remote);
   assert.deepEqual(readSessionMemory(storage, stale.id), remote);
   assert.equal(readSessionMemory(storage, 'copy').createdDay, firstDay);
-  assert.deepEqual(readSessionMemory(storage, 'copy').air, reading);
-});
-
-test('pins recording conditions to the creation day including a late same-day lookup', () => {
-  assert.equal(localDay(localTime), firstDay);
-  const pending = session('new', { air: pendingAir });
-  assert.strictEqual(finalizeSessionConditions(pending, nextDay, conditions), pending);
-  const captured = finalizeSessionConditions(pending, firstDay, conditions);
-  assert.deepEqual(captured.air, reading);
-  assert.deepEqual(captured.location, location);
-  assert.strictEqual(finalizeSessionConditions(captured, firstDay, null), captured);
-  assert.deepEqual(finalizeSessionConditions(pending, firstDay, null).air, defaultAir);
-  const nextDayTime = new Date(2026, 11, 16, 12).getTime();
-  const mismatched = finalizeSessionConditions(pending, firstDay, {
-    air: { ...reading, measuredAt: nextDayTime },
-    location: { ...location, capturedAt: nextDayTime },
-  });
-  assert.deepEqual(mismatched.air, defaultAir);
-  assert.equal(mismatched.location, undefined);
-  const weatherUnavailable = finalizeSessionConditions(pending, firstDay, { location });
-  assert.deepEqual(weatherUnavailable.air, defaultAir);
-  assert.deepEqual(weatherUnavailable.location, location);
-});
-
-test('saving a session after its temperature was captured elsewhere keeps the captured reading', () => {
-  const storage = memoryStorage();
-  const pending = session('new', { air: pendingAir });
-  writeSessionMemory(storage, finalizeSessionConditions(pending, firstDay, conditions));
-  const { saved } = saveSessionMemory(storage, pending, 25, () => 'unused');
-  assert.deepEqual(saved.air, reading);
-  assert.deepEqual(readSessionMemory(storage, saved.id).air, reading);
-  assert.deepEqual(readSessionMemory(storage, saved.id).location, location);
-});
-
-test('resetting a session replaces its saved temperature without modifying another session', () => {
-  const storage = memoryStorage();
-  const previous = session('active', { name: 'Concert', location });
-  const other = session('other', { name: 'Rehearsal', location });
-  writeSessionMemory(storage, previous);
-  writeSessionMemory(storage, other);
-  const blank = session('active', { air: pendingAir, createdDay: nextDay });
-  const { saved } = saveSessionMemory(storage, blank, 20, () => 'unused', { keepSavedConditions: false });
-  assert.equal(saved.air.source, 'pending');
-  assert.equal(saved.location, undefined);
-  assert.equal(saved.name, '');
-  assert.deepEqual(readSessionMemory(storage, 'other'), other);
-});
-
-test('a stale tab keeps its recording conditions when the active session was reset elsewhere', () => {
-  const storage = memoryStorage();
-  const stale = session('active', { location });
-  const newLocation = { ...location, latitude: 42, capturedAt: localTime + 1000 };
-  const reset = { ...stale, createdAt: localTime + 1000, updatedAt: 20, air: defaultAir, location: newLocation };
-  writeSessionMemory(storage, reset);
-  const { saved, other } = saveSessionMemory(storage, stale, 25, () => 'copy');
-  assert.equal(saved.id, 'copy');
-  assert.deepEqual(saved.air, reading);
-  assert.deepEqual(saved.location, location);
-  assert.deepEqual(other.location, newLocation);
 });
 
 test('ignores other apps and damaged storage events', () => {
@@ -194,15 +130,16 @@ test('limits new measurements across references but permits editing an existing 
   assert.equal(hasMeasurementSpace(current, empty), true);
 });
 
-test('backup restore retains precision and conditions as a distinct session', () => {
-  const original = session('original', { location, venue: 'Concert Hall' });
+test('backup restore retains precision, venue, and date as a distinct session', () => {
+  const original = session('original', {
+    air: { celsius: 24 }, location: { latitude: 35, longitude: -111 }, venue: 'Concert Hall',
+  });
   original.points.push({ id: 'spot', category: 'array', name: '', type: 'Cello', notes: '',
     measurements: { main: { method: 'direct', distance: 4.0012 } } });
   const imported = importSessionBackup(createSessionBackup(original), 'restored', 50);
   assert.equal(imported.id, 'restored');
   assert.deepEqual(imported.points, original.points);
-  assert.deepEqual(imported.air, original.air);
-  assert.deepEqual(imported.location, location);
+  for (const key of ['air', 'location']) assert.equal(Object.hasOwn(imported, key), false);
   assert.equal(imported.venue, 'Concert Hall');
   assert.equal(imported.createdDay, firstDay);
 });
@@ -227,14 +164,13 @@ test('restores shared stand heights for old backups and browser saves', () => {
   assert.equal(restore().points[0].standHeight, null);
 });
 
-test('discards invalid timestamps and location without losing the session', () => {
-  const original = session('bad-time', { createdAt: 1e100, updatedAt: 1e100, location: { ...location, capturedAt: 1e100 } });
+test('discards invalid timestamps without losing the session', () => {
+  const original = session('bad-time', { createdAt: 1e100, updatedAt: 1e100 });
   const storage = memoryStorage();
   writeSessionMemory(storage, original);
   const loaded = loadSessionMemories(storage, 50).sessions[0];
   assert.equal(loaded.createdAt, null);
   assert.equal(loaded.updatedAt, 50);
-  assert.equal(loaded.location, undefined);
   assert.equal(localDay(1e100), null);
 });
 

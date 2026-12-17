@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { solveCableHang } from '../cable-math.js';
+import { DEFAULT_SAG, solveCableHang, solveCableSag } from '../cable-math.js';
 import { createMeasurementDisplay } from '../calculation-display.js';
 import { feetAndInchesToMeters, splitFeetAndInches } from '../measurement-units.js';
 import { micGroups } from '../microphones.js';
@@ -86,14 +86,36 @@ test('the 24 ft 3 in hang and 16 ft 3 in pull display as 21 feet', () => {
   assert.ok(Math.abs(result.length / 0.0254 - 251.606836155141) < 1e-10);
   assert.deepEqual(createMeasurementDisplay('en-US').cableLengthParts(result.length, 'us', anchorHeight),
     [['21', 'ft'], ['0', 'in']]);
+  const withSag = solveCableSag(result, DEFAULT_SAG);
+  assert.ok(Math.abs(withSag.extra / .0254 - 12.06529) < .001);
+  assert.deepEqual(createMeasurementDisplay('en-US').cableLengthParts(withSag.length, 'us', anchorHeight),
+    [['22', 'ft'], ['0', 'in']]);
+});
+
+test('sag varies with geometry, angle, and the ratio of mic weight to cable weight', () => {
+  const reference = solveCableHang({ ...hang, horizontal: 10 * .3048, capsuleHeight: 8 - 20 * .3048 });
+  const expected = solveCableSag(reference, DEFAULT_SAG);
+  assert.ok(Math.abs(expected.percent - 2.33165) < .001);
+  assert.ok(solveCableSag(reference, { ...DEFAULT_SAG, angle: 15 }).extra < expected.extra);
+  assert.ok(solveCableSag(reference, { ...DEFAULT_SAG, mass: 200 }).extra < expected.extra);
+  assert.ok(solveCableSag(reference, { ...DEFAULT_SAG, cableMass: 60 }).extra > expected.extra);
+  const longer = solveCableHang({ ...hang, horizontal: 5 });
+  assert.ok(solveCableSag(longer, DEFAULT_SAG).extra > solveCableSag(solveCableHang(hang), DEFAULT_SAG).extra);
+  const vertical = solveCableHang({ ...hang, horizontal: 0 });
+  assert.deepEqual(solveCableSag(vertical, DEFAULT_SAG), { length: 3, extra: 0, percent: 0 });
+  assert.ok(solveCableSag(reference, { ...DEFAULT_SAG, angle: 90 }).issue);
 });
 
 test('catalog presets have unique IDs, positive offsets, and a source', () => {
   const microphones = micGroups.flatMap(({ mics }) => mics);
   assert.equal(new Set(microphones.map(({ id }) => id)).size, microphones.length);
-  for (const { mm, source } of microphones) {
+  for (const { mm, source, grams, weightSource } of microphones) {
     assert.ok(Number.isFinite(mm) && mm > 0);
     assert.equal(new URL(source).protocol, 'https:');
+    if (grams !== undefined) {
+      assert.ok(Number.isFinite(grams) && grams > 0);
+      assert.equal(new URL(weightSource).protocol, 'https:');
+    }
   }
   assert.equal(microphones.find(({ id }) => id === 'josephson-c617').mm, 176);
   assert.equal(microphones.find(({ id }) => id === 'schoeps-cmc6-mk2h').mm, 135);

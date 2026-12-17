@@ -1,16 +1,11 @@
 // Geometry uses meters and degrees. Sound speed uses meters per second.
 const DRY_AIR_HEAT_CAPACITY_RATIO = 1.4;
 const DRY_AIR_GAS_CONSTANT = 287.05;
+export const AIR_TEMPERATURE_CELSIUS = 20;
+export const SOUND_SPEED_MPS = Math.sqrt(DRY_AIR_HEAT_CAPACITY_RATIO * DRY_AIR_GAS_CONSTANT
+  * (AIR_TEMPERATURE_CELSIUS + 273.15));
 const DEGREES_TO_RADIANS = Math.PI / 180;
 const isDistance = (value) => Number.isFinite(value) && value >= 0;
-
-export function speedOfSound(celsius) {
-  if (!Number.isFinite(celsius)) return null;
-  const kelvin = celsius + 273.15;
-  if (kelvin <= 0) return null;
-  // Separate the square roots to keep the intermediate product finite.
-  return Math.sqrt(DRY_AIR_HEAT_CAPACITY_RATIO * DRY_AIR_GAS_CONSTANT) * Math.sqrt(kelvin);
-}
 
 export function propagationMilliseconds(meters, speed) {
   if (!isDistance(meters) || !Number.isFinite(speed) || speed <= 0) return null;
@@ -95,10 +90,10 @@ export function solveGeometry(measurement) {
   }
 }
 
-export function measurementResult(measurement, speed) {
+export function measurementResult(measurement) {
   const { solution, issue } = measurement?.method === 'standAngles'
     ? solveStandAngles(measurement)
     : { solution: solveGeometry(measurement), issue: null };
-  const delay = solution ? propagationMilliseconds(solution.path, speed) : null;
+  const delay = solution ? propagationMilliseconds(solution.path, SOUND_SPEED_MPS) : null;
   return { solution, delay, issue };
 }

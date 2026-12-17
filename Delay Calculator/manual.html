@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recording Delay Calculator Manual</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { max-width: 64ch; margin: 2rem auto; padding: 0 1rem; line-height: 1.6; }
+    h1, h2 { line-height: 1.2; }
+    li + li { margin-top: .5rem; }
+  </style>
+</head>
+<body>
+<main>
+  <nav><a href="./">Back to Recording Delay Calculator</a></nav>
+  <h1>Recording Delay Calculator Manual</h1>
+  <p>Use <strong>Manual</strong> in the calculator’s top bar to reopen this guide.</p>
+  <h2>Get a delay in Basic mode</h2>
+  <ol>
+    <li>Choose <strong>Metric</strong> or <strong>ft/in</strong>.</li>
+    <li>Choose <strong>Direct / Laser</strong> for a straight distance between capsules. Choose <strong>Angular Measurement</strong> if you know the horizontal distance and both capsule heights. Measure the heights from the same level.</li>
+    <li>Read the delay in milliseconds. The angular view also shows the straight travel path and the correction for the height difference.</li>
+  </ol>
+  <p>The calculator divides the travel path by the speed of sound at a fixed <strong>20 °C (68 °F)</strong>, approximately <strong>343.2 m/s</strong>. A 5 m path gives about 14.57 ms. Use the capsules’ final positions when measuring a hanging mic.</p>
+  <h2>Organize measurements in Advanced mode</h2>
+  <ol>
+    <li>Choose a main-system technique under <strong>Microphone Points</strong>. For angular readings, enter its capsule height in <strong>Main System Stand Height</strong>.</li>
+    <li>Add a secondary array or spot mic, choose its technique or instrument, and enter the measurement against the selected main system. If a saved session has several main systems, use <strong>Saved Main Systems</strong> to switch references.</li>
+    <li>Use the point list or orchestra view to review recorded measurements. Each session holds up to 100 measurements across its references. Clearing a measurement frees a slot.</li>
+  </ol>
+  <h2>Save, export, and restore</h2>
+  <ul>
+    <li>Advanced mode saves on this browser. Name the session and add a venue or notes under <strong>Session Details</strong>. Renaming a saved session creates a separate copy.</li>
+    <li><strong>New Session</strong> opens a blank session. <strong>Reset Session</strong> clears the active session after confirmation.</li>
+    <li>Use <strong>Download PDF</strong> for a report. Use <strong>Download Session Backup</strong> to save an editable copy outside the browser. <strong>Restore Session Backup</strong> imports that backup as a separate session.</li>
+  </ul>
+  <details>
+    <summary>Build details</summary>
+    <p>Select the dB Labs logo to see the current build ID and recent builds inspected in this browser.</p>
+  </details>
+</main>
+</body>
+</html>

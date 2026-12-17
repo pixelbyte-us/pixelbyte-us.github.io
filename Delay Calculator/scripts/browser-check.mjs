@@ -25,18 +25,18 @@ await withCalculatorBrowser(new URL('../', import.meta.url), async ({ call, eval
       return objectURL.call(this, file);
     };
     window.confirm = () => true;
-    Object.defineProperty(navigator, 'geolocation', { value: {
-      getCurrentPosition(success) { success({ coords: { latitude: 35, longitude: -111 } }); }
-    } });
-    const originalFetch = fetch;
-    window.fetch = async (request, options) => {
-      if (request.hostname !== 'api.open-meteo.com') return originalFetch(request, options);
-      await new Promise((resolve) => { window.releaseWeather = resolve; });
-      return new Response(JSON.stringify({ current: { temperature_2m: 30, time: Date.now() / 1000 } }));
-    };
   `});
   await call('Page.navigate', { url });
   await until("get('basic-method')?.options.length > 0");
+  assert.equal(await evaluate("fetch(document.querySelector('header .manual-button').href).then((response) => response.ok)"), true);
+  assert.equal(await evaluate("get('calculator-dev-panel').open"), false);
+  await evaluate("[...document.querySelectorAll('[data-dev-panel]')].find((button) => button.getClientRects().length).click()");
+  await until("/^[a-f0-9]{12}$/.test(get('calculator-build-id').textContent)");
+  const buildId = await evaluate("get('calculator-build-id').textContent");
+  assert.equal(await evaluate("get('calculator-build-history').querySelector('code').textContent"), buildId);
+  await evaluate("get('calculator-dev-panel').querySelector('button').click()");
+  assert.equal(await evaluate("get('calculator-dev-panel').open"), false);
+
   await evaluate("click('[data-mode=advanced]')");
   assert.deepEqual(await evaluate(`[
     document.querySelector('.point-details-logo').getBoundingClientRect().width,
@@ -90,19 +90,18 @@ await withCalculatorBrowser(new URL('../', import.meta.url), async ({ call, eval
     set('point-fields-distance', '1');
     click('[data-units=us]');
   `);
-  assert.equal(await evaluate("get('download-pdf').disabled"), true);
-  assert.equal(await evaluate("get('export-session').disabled"), true);
+  assert.equal(await evaluate("get('download-pdf').disabled"), false);
+  assert.equal(await evaluate("get('export-session').disabled"), false);
   await until("record()?.points[2]?.measurements[record().referenceId]?.distance === 1");
-  await evaluate('releaseWeather()');
-  await until("record()?.air?.celsius === 30 && !get('download-pdf').disabled");
   await evaluate("click('#download-pdf')");
   const pdf = await evaluate("lastFile.text()");
   assert.match(pdf, /\/Helvetica/);
   const pdfLabels = [...pdf.matchAll(/<([a-f0-9]+)> Tj/g)]
     .map((match) => Buffer.from(match[1], 'hex').toString('latin1')).join('\n');
   assert.match(pdfLabels, /3\.28084 ft/);
-  assert.match(pdfLabels, /86 °F/);
-  assert.match(pdfLabels, /Recording Hall · 35\.00° N, 111\.00° W/);
+  assert.match(pdfLabels, /68 °F/);
+  assert.match(pdfLabels, /2\.91 ms/);
+  assert.ok(pdfLabels.split('\n').includes('Recording Hall'));
   const recordedDay = await evaluate('record().createdDay');
   assert.ok(pdfLabels.includes(`Recorded ${recordedDay}`));
   if (process.env.DELAY_TEST_PDF) await writeFile(process.env.DELAY_TEST_PDF, pdf);
@@ -153,7 +152,7 @@ await withCalculatorBrowser(new URL('../', import.meta.url), async ({ call, eval
   const backup = await evaluate('lastFile.text()');
   assert.equal(JSON.parse(backup).format, 'recording-delay-session');
   const snapshot = JSON.parse(backup).session;
-  assert.deepEqual([snapshot.location.latitude, snapshot.location.longitude, snapshot.createdDay], [35, -111, recordedDay]);
+  assert.equal(snapshot.createdDay, recordedDay);
   assert.equal(snapshot.points[0].standHeight, 4);
   assert.equal(snapshot.points[2].measurements[snapshot.referenceId].horizontal, 4);
   assert.equal(Object.hasOwn(snapshot.points[2].measurements[snapshot.referenceId], 'referenceHeight'), false);
@@ -165,8 +164,8 @@ await withCalculatorBrowser(new URL('../', import.meta.url), async ({ call, eval
     input.dispatchEvent(new Event('change'));
   })()`);
   await until(`record()?.id !== ${JSON.stringify(snapshot.id)} && get('session-select').options.length === 3`);
-  assert.equal(await evaluate("record().air.celsius"), 30);
-  assert.deepEqual(await evaluate("record().location"), snapshot.location);
+  assert.match(await evaluate("get('conditions').textContent"), /20 °C .* 343\.2 m\/s/);
+  assert.equal(await evaluate("get('delay').textContent"), '14.57');
   assert.equal(await evaluate("record().createdDay"), recordedDay);
   assert.equal(await evaluate("get('main-height-standHeight').value"), '4');
 
@@ -205,7 +204,6 @@ await withCalculatorBrowser(new URL('../', import.meta.url), async ({ call, eval
     localStorage.setItem('delay-calculator:session:corrupt', JSON.stringify(corrupt));
     const full = record();
     full.id = 'limit-check';
-    full.air = { celsius: 20, source: 'default' };
     full.points = [full.points[0], ...Array.from({ length: 100 }, (_, i) => ({
       id: 'point-' + i, category: 'array', type: 'Cello', name: '', notes: '',
       measurements: { [full.referenceId]: { method: 'direct', distance: 1 } },
@@ -240,6 +238,7 @@ await withCalculatorBrowser(new URL('../', import.meta.url), async ({ call, eval
 
   await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  assert.equal(await evaluate("document.querySelector('header .manual-button').getBoundingClientRect().height"), 44);
   const mobileSession = await evaluate("record().id");
   const newSessionButton = await evaluate(`(() => {
     const button = get('new-session');

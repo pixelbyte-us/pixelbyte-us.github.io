@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  isValidAngle, measurementResult, propagationMilliseconds, solveGeometry, speedOfSound,
+  SOUND_SPEED_MPS, isValidAngle, measurementResult, propagationMilliseconds, solveGeometry,
 } from '../acoustic-math.js';
 import {
   feetAndInchesToMeters, metersAndCentimetersToMeters, metersToFeetAndInches,
@@ -9,12 +9,11 @@ import {
 } from '../measurement-units.js';
 import { formatAngularCalculation } from '../calculation-display.js';
 
-test('uses the hypotenuse and applies the session temperature to travel time', () => {
-  const solution = solveGeometry({ method: 'heights', horizontal: 4, referenceHeight: 4, pointHeight: 1 });
+test('uses the hypotenuse and calculates travel time at 20 °C', () => {
+  const { solution, delay } = measurementResult({ method: 'heights', horizontal: 4, referenceHeight: 4, pointHeight: 1 });
   assert.equal(solution.path, 5);
   assert.ok(Math.abs(solution.extraDistance - 1) < 1e-12);
-  assert.equal(propagationMilliseconds(solution.path, speedOfSound(20)).toFixed(2), '14.57');
-  assert.equal(propagationMilliseconds(solution.path, speedOfSound(30)).toFixed(2), '14.33');
+  assert.equal(delay.toFixed(2), '14.57');
 });
 
 test('does not lose a correction below the whole-inch display precision', () => {
@@ -24,7 +23,7 @@ test('does not lose a correction below the whole-inch display precision', () => 
   });
   assert.deepEqual(metersToFeetAndInches(solution.path), [20, 0]);
   assert.ok(solution.extraDistance > 0 && solution.extraDistance < 0.0254);
-  assert.equal(propagationMilliseconds(solution.extraDistance, speedOfSound(20)).toFixed(3), '0.022');
+  assert.equal(propagationMilliseconds(solution.extraDistance, SOUND_SPEED_MPS).toFixed(3), '0.022');
 });
 
 test('mobile metric pickers preserve centimeters and previously saved fractional centimeters', () => {
@@ -43,7 +42,7 @@ test('switches every equation between meters and decimal feet without changing d
     referenceHeight: feetAndInchesToMeters(4, 6),
     pointHeight: feetAndInchesToMeters(1, 6),
   });
-  const speed = speedOfSound(20);
+  const speed = SOUND_SPEED_MPS;
   const customary = formatAngularCalculation(solution, speed, 'us', 'en-US');
   const metric = formatAngularCalculation(solution, speed, 'metric', 'en-US');
 
@@ -57,11 +56,9 @@ test('switches every equation between meters and decimal feet without changing d
 });
 
 test('direct readings support zero and reject missing or invalid distances and speeds', () => {
-  assert.equal(measurementResult({ method: 'direct', distance: 0 }, speedOfSound(20)).delay, 0);
+  assert.equal(measurementResult({ method: 'direct', distance: 0 }).delay, 0);
   for (const distance of [null, -1, Infinity]) assert.equal(solveGeometry({ method: 'direct', distance }), null);
   assert.equal(solveGeometry(null), null);
-  assert.equal(speedOfSound(-273.15), null);
-  assert.ok(Number.isFinite(speedOfSound(Number.MAX_VALUE)));
   for (const speed of [0, null, -1, Infinity]) assert.equal(propagationMilliseconds(5, speed), null);
   assert.equal(propagationMilliseconds(Number.MAX_VALUE, 1), null);
 });
@@ -74,7 +71,7 @@ test('saved angular methods handle complementary angles and a point below the ma
   const saved = { method: 'standAngles', referenceHeight: 5, pointHeight: 2, horizontalAngle: 30, verticalAngle: 60 };
   assert.ok(Math.abs(solveGeometry(saved).path - 6) < 1e-12);
   assert.equal(solveGeometry(saved).angle, -30);
-  assert.match(measurementResult({ ...saved, verticalAngle: 50 }, 343).issue, /add up to 90/);
+  assert.match(measurementResult({ ...saved, verticalAngle: 50 }).issue, /add up to 90/);
 });
 
 test('distance converters reject non-numeric parts and angular display handles invalid speed', () => {
